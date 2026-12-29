@@ -1,0 +1,12 @@
+{
+  "name": "@waiqi/notification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@waiqi/identity": "workspace:*", "@waiqi/shared": "workspace:*"
+  }
+}

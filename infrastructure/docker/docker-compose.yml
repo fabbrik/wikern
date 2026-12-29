@@ -1,0 +1,218 @@
+# waiqi local development environment.
+#
+# One command: `pnpm dev` (or `docker compose -f infrastructure/docker/docker-compose.yml up`)
+#
+# AD-6 — TWO Postgres roles, deliberately:
+#   waiqi_app    : request path (api, web). NOT superuser, NOT BYPASSRLS.
+#   waiqi_worker : worker only. Holds the RLS-bypassing capability.
+# The api and web services do not receive WORKER_DATABASE_URL at all — not
+# merely unused. Story 1.2 adds the startup assertion that proves the
+# request-path pool cannot bypass RLS.
+
+name: waiqi
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.6-pg18
+    environment:
+      POSTGRES_USER: waiqi_owner
+      POSTGRES_PASSWORD: waiqi_dev_only
+      POSTGRES_DB: waiqi
+    ports:
+      - '5432:5432'
+    volumes:
+      # PostgreSQL 18+ images store data in a major-version subdirectory and
+      # require the mount at /var/lib/postgresql, NOT /var/lib/postgresql/data.
+      # Mounting the old path makes the container exit 1 on first boot.
+      # See docker-library/postgres#1259.
+      - postgres-data:/var/lib/postgresql
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U waiqi_owner -d waiqi']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:9.1.1-alpine
+    command: ['valkey-server', '--save', '', '--appendonly', 'no']
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Object storage. S3-compatible, behind an interface per the architecture's
+  # deferred "object storage selection" — production choice is not made here.
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: waiqi_dev
+      MINIO_ROOT_PASSWORD: waiqi_dev_only
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Creates the bucket, then exits 0. Apps wait on completion.
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mc alias set local http://minio:9000 waiqi_dev waiqi_dev_only &&
+        mc mb --ignore-existing local/waiqi-attachments &&
+        echo "bucket ready"
+
+  # Installs dependencies ONCE, then exits 0. Without this the app services race
+  # to write the same node_modules on the shared bind mount.
+  #
+  # NOTE: every service still runs `corepack enable` itself. Corepack installs its
+  # shims into the image's bin directory, which is NOT part of the shared /repo
+  # volume — so enabling it here does not make pnpm available anywhere else.
+  deps:
+    image: node:24-alpine
+    working_dir: /repo
+    command: ['sh', '-c', 'corepack enable && pnpm install --frozen-lockfile=false']
+    volumes:
+      - ../..:/repo
+
+  # Applies migrations ONCE, then exits 0. Every app waits for it: the request
+  # path asserts RLS against a real table at startup, so it cannot begin before
+  # the schema exists. Previously migrations ran inside the worker's start
+  # command, which left api and web racing a schema that might not be there yet.
+  migrate:
+    image: node:24-alpine
+    working_dir: /repo
+    command: ['sh', '-c', 'corepack enable && pnpm db:migrate']
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
+      WORKER_DATABASE_URL: postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi
+      VALKEY_URL: redis://valkey:6379
+      OBJECT_STORAGE_ENDPOINT: http://minio:9000
+      OBJECT_STORAGE_BUCKET: waiqi-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+    volumes:
+      - ../..:/repo
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: node:24-alpine
+    working_dir: /repo
+    command: ['sh', '-c', 'corepack enable && pnpm --filter @waiqi/app-api start']
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: debug
+      PORT: '3001'
+      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
+      VALKEY_URL: redis://valkey:6379
+      OBJECT_STORAGE_ENDPOINT: http://minio:9000
+      OBJECT_STORAGE_BUCKET: waiqi-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+      # Development only. loadConfig REFUSES to start with this enabled in
+      # production — it lets any caller name any tenant. Removed entirely when
+      # authentication lands in Story 2.3.
+      ALLOW_HEADER_TENANT: 'true'
+    ports:
+      - '3001:3001'
+    volumes:
+      - ../..:/repo
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  web:
+    image: node:24-alpine
+    working_dir: /repo
+    command: ['sh', '-c', 'corepack enable && pnpm --filter @waiqi/app-web start']
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: debug
+      PORT: '3000'
+      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
+      VALKEY_URL: redis://valkey:6379
+      OBJECT_STORAGE_ENDPOINT: http://minio:9000
+      OBJECT_STORAGE_BUCKET: waiqi-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+    ports:
+      - '3000:3000'
+    volumes:
+      - ../..:/repo
+    # Same dependency set as api: web carries VALKEY_URL and the object-storage
+    # variables, so it must wait for those services too.
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  # The only service that receives WORKER_DATABASE_URL (AD-6).
+  # Runs migrations on start, then the worker process.
+  worker:
+    image: node:24-alpine
+    working_dir: /repo
+    command:
+      - sh
+      - -c
+      - 'corepack enable && pnpm --filter @waiqi/app-worker start'
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: debug
+      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
+      WORKER_DATABASE_URL: postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi
+      VALKEY_URL: redis://valkey:6379
+      OBJECT_STORAGE_ENDPOINT: http://minio:9000
+      OBJECT_STORAGE_BUCKET: waiqi-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+    volumes:
+      - ../..:/repo
+    depends_on:
+      deps:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  minio-data:

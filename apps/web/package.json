@@ -1,0 +1,13 @@
+{
+  "name": "@waiqi/app-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@waiqi/shared": "workspace:*",
+    "pg": "^8.16.3"
+  }
+}

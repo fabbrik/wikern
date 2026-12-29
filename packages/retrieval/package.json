@@ -1,0 +1,12 @@
+{
+  "name": "@waiqi/retrieval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@waiqi/audit": "workspace:*", "@waiqi/shared": "workspace:*"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+
+    // Node 24 strips types at runtime; there is no build step. Sources import
+    // each other with explicit .ts specifiers, which is what Node resolves.
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+
+    // Rejects syntax Node cannot strip (enums, namespaces, parameter
+    // properties). Without this, code typechecks but fails at runtime.
+    "erasableSyntaxOnly": true,
+
+    "skipLibCheck": true,
+
+    // TypeScript 7 requires @types packages to be listed explicitly —
+    // implicit globals from node_modules/@types are gone.
+    "types": ["node"]
+  }
+}

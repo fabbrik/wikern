@@ -1,0 +1,38 @@
+{
+  "name": "wikern",
+  "private": true,
+  "version": "0.0.0",
+  "description": "A living wiki for any AI agent — persistent, source-backed knowledge",
+  "packageManager": "pnpm@10.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "docker compose -f infrastructure/docker/docker-compose.yml up",
+    "dev:down": "docker compose -f infrastructure/docker/docker-compose.yml down",
+    "dev:clean": "docker compose -f infrastructure/docker/docker-compose.yml down -v",
+    "db:migrate": "node migrations/run.ts",
+    "typecheck": "tsc --noEmit",
+    "check:architecture": "node infrastructure/ci/check-architecture.ts",
+    "test": "node --test --test-concurrency=1 \"tests/unit/*.test.ts\"",
+    "test:integration": "node --test \"tests/integration/*.test.ts\"",
+    "verify": "pnpm run check:architecture && pnpm run typecheck && pnpm run test"
+  },
+  "devDependencies": {
+    "@waiqi/retrieval": "workspace:*",
+    "@waiqi/shared": "workspace:*",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.5",
+    "iovalkey": "^0.4.0",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@fastify/swagger": "9.8.1",
+    "@fastify/type-provider-typebox": "6.1.0",
+    "@sinclair/typebox": "0.34.52",
+    "fastify": "5.11.2",
+    "pg": "^8.16.3",
+    "pg-boss": "^12.27.0"
+  }
+}

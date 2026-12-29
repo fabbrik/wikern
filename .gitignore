@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.pnpm-store/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.log
+.agents/
+.claude/
+.bmad-loop/
+_bmad/
+_bmad-output/
