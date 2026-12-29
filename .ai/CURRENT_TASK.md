@@ -2,7 +2,7 @@
 
 - **Task ID:** 2026-12-29-bmad-lean-framework
 - **Title:** Install lightweight BMAD Lean persistent development framework
-- **Status:** Completed (report to user; uncommitted in working tree)
+- **Status:** Completed (committed locally as `1d96761`; not pushed)
 - **Track:** C — architecture/platform/process (human-facing framework change, no application behavior change)
 - **Workflow:** `.ai/workflows/ARCHITECTURE.md`
 - **Context loaded:** L0/L1 repo assessment (root configs, package/app manifests, docs, CI, runbooks index, check-architecture header/edges, OpenCode v2.5.1 + available models/schema); no full source scan.

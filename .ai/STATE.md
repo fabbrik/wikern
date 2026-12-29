@@ -3,8 +3,8 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** `4ba7d64 Add source-backed wiki loop, stdio MCP server, and cross-framework demo`.
-- **Framework installation:** completed in working tree (docs/AGENTS/opencode config only); not committed or pushed by this task.
+- **Last committed baseline:** `1d96761 Add lightweight BMAD Lean development framework` (previous feature baseline: `4ba7d64`).
+- **Framework installation:** completed and committed locally as `1d96761`; nothing pushed.
 - **Current capabilities:** wiki loop + stdio MCP server + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
 
 ## Decisions made (2026-12-29 framework install)
