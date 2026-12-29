@@ -11,3 +11,15 @@
   - Environment note: full application integration suites were not rerun for this docs/config-only task; `pnpm verify` covers architecture/typecheck/unit and docs runbook tests.
 - **Validation evidence:** `opencode debug config`/`opencode debug agents` loaded config (`opencode reload` required for debug output refresh); `pnpm verify` passed (architecture check, typecheck, 215 unit tests, 0 failures). Integration suites not run (no application/DB behavior change).
 - **Follow-ups:** None required before user review/commit. Do not push without approval.
+
+## 2026-12-29 — STORY-0001 HTTP wiki API
+
+- **Scope:** `apps/api/src/routes/wiki.ts`, `apps/api/src/main.ts`, `apps/api/package.json`, `pnpm-lock.yaml`, `infrastructure/ci/check-architecture.ts`, unit/integration tests, README/PRD/context/architecture/code map/test strategy/story/state/metrics.
+- **Reviewer:** Same-session review against story acceptance criteria and repository constraints; independent model review not used.
+- **Acceptance check:** Four endpoints delegate to `@waiqi/wiki` inside `withTenant`; schema validation/tenant gate/required idempotency key/rate limits/standard errors verified; deliberate `api -> wiki`/`api -> ingestion` edges keep graph acyclic; no schema/migration changes; tests cover loop, replay/reuse conflicts, stale edit, provenance, receipts, transactional outbox audit entries, and cross-tenant isolation; docs distinguish implemented behavior from limits.
+- **Findings:** No blocking or high-severity defects found.
+  - Low risk (pre-existing contract pattern): concurrent requests with the same idempotency key can both pass the pre-lookup; the idempotency insert uses `ON CONFLICT DO NOTHING`, so one effect may run without its response being the stored replay. Domain natural idempotency limits impact; matches `organizations.ts` behavior and can be hardened in a shared contract follow-up.
+  - Low risk: `Import` of `SourceSummary` manually omits `content`; if `Source` gains metadata fields, serialization should be reviewed for parity with the schema.
+  - Environment limitation: full `pnpm test:integration` could not run because `minio/mc` image pull is refused in this environment; targeted HTTP wiki API integration tests ran against Compose Postgres/Valkey and passed.
+- **Validation evidence:** `node --test tests/unit/wiki-api.test.ts` (5/5 pass); Compose-network `node --test --test-concurrency=1 tests/integration/wiki-api.test.ts` (2/2 pass); `pnpm verify` passed (architecture check, typecheck, 220 unit tests, 0 failures).
+- **Follow-ups:** Committed locally; do not push without approval. Consider shared idempotency helper hardening and HTTP read/list endpoints as future stories.

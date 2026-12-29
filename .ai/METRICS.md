@@ -16,7 +16,8 @@ Append one compact row per completed task/story (or batch session stats); use `u
 | Date | Task/Story | Model(s) | Input tok | Output tok | Reasoning tok | Cached tok | Tool calls | Duration | Attempts/Failures | Validation | Human interventions | Result/Defects |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-29 | BMAD Lean framework installation | `opencode/deepseek-v4.1-flash-free` configured default (session model unchanged) | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | 0 failed validations recorded | `pnpm verify` passed (215 unit tests) + `opencode debug config/agents` | 0 | completed; docs/config only |
+| 2026-12-29 | STORY-0001 HTTP wiki API | `opencode/deepseek-v4.1-flash-free` (session) | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | 2 test failures fixed during implementation (unknown-field stripping expectation; audit assertion now checks transactional outbox) | `node --test tests/unit/wiki-api.test.ts` (5 pass); Compose-network `tests/integration/wiki-api.test.ts` (2 pass); `pnpm verify` (220 unit tests pass) | 0 | completed; full integration suite not run (minio/mc image unavailable) |
 
 Notes:
-- This installation did not query `opencode stats` for the session; token/cost fields remain honestly `unavailable` rather than estimated.
+- Token/cost fields were not queried from `opencode stats`; they remain honestly `unavailable` rather than estimated.
 - Future rows may summarize per task; archive older rows with state if needed instead of growing indefinitely.

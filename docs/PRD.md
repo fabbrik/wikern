@@ -20,9 +20,10 @@ The direction is inspired by Andrej Karpathy's LLM Wiki pattern (see `README.md`
 
 - **Wiki loop (`@waiqi/wiki`):** `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, `saveDiscovery`; immutable raw sources with provenance to exact page versions; version-pinned citations and replayable retrieval receipts.
 - **MCP stdio server (`apps/mcp`):** tools `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, `read_receipt`.
+- **HTTP wiki API (`apps/api`):** `POST /api/v1/wiki/{sources,sources/:sourceId/update,query,discoveries}` over the same loop, with contract validation, required idempotency keys, rate limits, standard errors, and OpenAPI at `/api/v1/openapi.json`.
 - **Knowledge:** append-only page versions, links/backlinks, page history, list pages.
 - **Retrieval:** lexical search; optional embedding provider interface; retrieval receipts.
-- **Platform:** Fastify HTTP foundation, worker/outbox/audit/retention/billing foundations, PostgreSQL RLS tenant isolation, Docker Compose local environment.
+- **Platform:** Fastify HTTP API, worker/outbox/audit/retention/billing foundations, PostgreSQL RLS tenant isolation, Docker Compose local environment.
 - **Examples:** deterministic LangGraph + Google ADK MCP clients sharing one tenant (examples, not shipped adapters).
 - **Operational documentation:** failure-mode runbooks in `docs/runbooks/` (some cover planned subsystems and state reachability honestly).
 

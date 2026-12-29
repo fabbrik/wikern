@@ -68,7 +68,9 @@ const RETENTION_RULE_EXEMPT: readonly string[] = [
 /** AD-10 allowed write-dependency edges. Everything may import `shared`. */
 const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   // apps
-  api: ['retrieval', 'knowledge', 'agent-platform', 'governance', 'billing'],
+  // The HTTP surface composes the same framework-neutral wiki loop as MCP and
+  // uses ingestion/knowledge/retrieval read helpers; it owns no domain tables.
+  api: ['wiki', 'ingestion', 'retrieval', 'knowledge', 'agent-platform', 'governance', 'billing'],
   // MCP is a thin stdio surface over the wiki loop plus read helpers. It owns
   // no data and reaches the database only through these modules.
   mcp: ['wiki', 'ingestion', 'knowledge', 'retrieval'],

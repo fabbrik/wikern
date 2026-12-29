@@ -16,8 +16,8 @@ Validation must be evidence-based: run the narrowest useful check while iteratin
 
 ## Test inventory
 
-- **Unit (`tests/unit/`):** architecture check rules, canonical/audit hashing, config (`config`, `config-header-tenant`), content-by-reference, route/control enforcement, events, hybrid search, IDs, MCP protocol, observability, rate limits, retention floor, runbooks, secrets, SSRF, synthesis, tenant context.
-- **Integration (`tests/integration/`):** API contract, audit ledger, health, local environment config, official MCP SDK client compatibility, outbox, rate limit, retention, tenant isolation, usage, wiki loop (DB + stdio MCP), plus framework demo scripts.
+- **Unit (`tests/unit/`):** architecture check rules, canonical/audit hashing, config (`config`, `config-header-tenant`), content-by-reference, route/control enforcement, events, hybrid search, IDs, MCP protocol, observability, rate limits, retention floor, runbooks, secrets, SSRF, synthesis, tenant context, wiki API contract/validation.
+- **Integration (`tests/integration/`):** API contract, audit ledger, health, local environment config, official MCP SDK client compatibility, outbox, rate limit, retention, tenant isolation, usage, wiki loop (DB + stdio MCP), HTTP wiki API loop/idempotency/tenant isolation, plus framework demo scripts.
 - **Examples (`examples/`):** real framework clients (`@langchain/mcp-adapters` + LangGraph, `@google/adk` `McpToolset`) drive the same stdio MCP server; scripted/no LLM credentials.
 
 ## Running integration tests against Compose

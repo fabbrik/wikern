@@ -6,4 +6,8 @@ Naming: `STORY-<number>-<short-slug>.md` (for example `STORY-0001-add-connector.
 
 Keep acceptance criteria, scope, affected modules/files, validation commands, and definition of done current. Link material decisions to ADRs in `docs/adr/`. Do not copy large source excerpts or duplicate README/architecture documentation here.
 
-Active task summary lives in `.ai/CURRENT_TASK.md`; durable state/handoff lives in `.ai/STATE.md`. No story files exist yet beyond this index.
+Active task summary lives in `.ai/CURRENT_TASK.md`; durable state/handoff lives in `.ai/STATE.md`.
+
+## Stories
+
+- [STORY-0001 — Expose the framework-neutral wiki loop over HTTP](STORY-0001-http-wiki-api.md)

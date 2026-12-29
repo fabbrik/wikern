@@ -26,7 +26,7 @@ Wikern is an early-stage, local-first knowledge engine for persistent, source-ba
 ## Repository map (see `docs/CODE_MAP.md` for detail)
 
 ```text
-apps/api         Fastify HTTP API foundation (health/readiness/metrics, organizations)
+apps/api         Fastify HTTP API (health/readiness/metrics, organizations, wiki loop endpoints)
 apps/mcp         Stdio MCP JSON-RPC tools server over the wiki loop
 apps/worker      Background jobs: outbox, audit chaining, retention, metering
 apps/web         Configuration/RLS validation only (not a UI)

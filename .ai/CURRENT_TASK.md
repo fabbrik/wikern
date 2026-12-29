@@ -1,23 +1,33 @@
 # Current Task
 
-- **Task ID:** 2026-12-29-bmad-lean-framework
-- **Title:** Install lightweight BMAD Lean persistent development framework
-- **Status:** Completed (committed locally as `1d96761`; not pushed)
-- **Track:** C — architecture/platform/process (human-facing framework change, no application behavior change)
-- **Workflow:** `.ai/workflows/ARCHITECTURE.md`
-- **Context loaded:** L0/L1 repo assessment (root configs, package/app manifests, docs, CI, runbooks index, check-architecture header/edges, OpenCode v2.5.1 + available models/schema); no full source scan.
+- **Task ID:** 2026-12-29-story-0001-http-wiki-api
+- **Title:** Expose framework-neutral wiki loop over HTTP
+- **Status:** Completed
+- **Track:** B — Feature
+- **Workflow:** `.ai/workflows/FEATURE.md`
+- **Story:** `docs/stories/STORY-0001-http-wiki-api.md`
+- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/CODE_MAP.md` API/wiki rows, story template), L2 (`apps/api/src/{contract,controls,idempotency,rate-limit,server,main}.ts`, `routes/organizations.ts`, `apps/mcp/src/{operations,tools,protocol}.ts`, `packages/wiki/src/internal/loop.ts`, knowledge/ingestion/retrieval public interfaces and error classes, relevant integration tests).
 
 ## Objective
 
-Establish concise cross-agent context, progressive loading, lightweight quick-fix/feature/architecture workflows, model routing, token policy, task-state/handoff, review, and metrics without modifying application functionality or adding dependencies.
+Expose `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery` through the Fastify endpoint contract with tenant scoping, idempotency, rate limits, standard errors, and tests; no app behavior outside the new routes.
 
 ## Acceptance criteria
 
-- `AGENTS.md` concise and functional; details referenced on demand.
-- Context docs/code map/workflows/templates/state/model/token/metrics files exist and are repository-grounded.
-- `opencode.jsonc` changes validated against OpenCode v2.5.1 schema/runtime; existing permissions/instructions preserved.
-- No application code/schema/dependency changes; `pnpm verify` passes.
+All criteria in `docs/stories/STORY-0001-http-wiki-api.md` are verified (evidence recorded there and in `.ai/STATE.md`).
 
-## Next action
+## Modified files
 
-Review the diff, then commit locally if desired (do not push/publish without explicit approval). Start the next engineering task by updating this file and `.ai/STATE.md`; read only the relevant L1/L2 context.
+- Added: `apps/api/src/routes/wiki.ts`, `tests/unit/wiki-api.test.ts`, `tests/integration/wiki-api.test.ts`, `docs/stories/STORY-0001-http-wiki-api.md`
+- Updated: `apps/api/src/main.ts`, `apps/api/package.json`, `pnpm-lock.yaml`, `infrastructure/ci/check-architecture.ts`, `README.md`, `docs/{CODE_MAP,ARCHITECTURE,PRD,PROJECT_CONTEXT,TEST_STRATEGY}.md`, `docs/stories/README.md`, `.ai/{CURRENT_TASK,STATE,METRICS,REVIEW}.md`
+
+## Validation
+
+- `node --test tests/unit/wiki-api.test.ts`: 5 passed, 0 failed
+- `tests/integration/wiki-api.test.ts` via Compose network: 2 passed, 0 failed
+- `pnpm verify`: architecture check passed, typecheck passed, 220 unit tests passed (0 failed)
+- Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image
+
+## Remaining work / next action
+
+- Committed locally; nothing pushed. Next development slice: HTTP read/list endpoints or authentication story as prioritized; run full integration suite when Compose image availability is resolved.

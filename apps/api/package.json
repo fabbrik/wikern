@@ -13,9 +13,11 @@
     "@waiqi/agent-platform": "workspace:*",
     "@waiqi/billing": "workspace:*",
     "@waiqi/governance": "workspace:*",
+    "@waiqi/ingestion": "workspace:*",
     "@waiqi/knowledge": "workspace:*",
     "@waiqi/retrieval": "workspace:*",
     "@waiqi/shared": "workspace:*",
+    "@waiqi/wiki": "workspace:*",
     "fastify": "5.11.2",
     "iovalkey": "^0.4.0",
     "pg": "^8.16.3"

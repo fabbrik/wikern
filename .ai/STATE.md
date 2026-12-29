@@ -3,9 +3,10 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** `1d96761 Add lightweight BMAD Lean development framework` (previous feature baseline: `4ba7d64`).
-- **Framework installation:** completed and committed locally as `1d96761`; nothing pushed.
-- **Current capabilities:** wiki loop + stdio MCP server + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
+- **Last committed baseline:** HTTP wiki API slice (after `1a9d112 Record framework installation state`; framework commits `1d96761`, `1a9d112`; feature baseline `4ba7d64`).
+- **Framework installation:** completed and committed locally; nothing pushed.
+- **Latest feature slice (committed locally, not pushed):** STORY-0001 HTTP wiki loop endpoints in `apps/api/src/routes/wiki.ts` (`POST /api/v1/wiki/{sources,sources/:sourceId/update,query,discoveries}`), wired in `main.ts` with deliberate API edges to `wiki`/`ingestion`.
+- **Current capabilities:** wiki loop + stdio MCP server + HTTP wiki loop endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -20,16 +21,31 @@
 - `pnpm verify` passed after framework files: architecture check, typecheck, 215 unit tests passed (0 fail).
 - No application/schema changes; integration suites not required for docs-only/config framework install (not run).
 
+## Decisions made (2026-12-29 STORY-0001 HTTP wiki API)
+
+- HTTP surface routes delegate to `@waiqi/wiki` inside one `withTenant` transaction per request; API owns transport contract only (no direct domain table writes).
+- Added deliberate downward edges `api -> wiki`, `api -> ingestion` in `ALLOWED_EDGES`; no cycles; architecture check passes.
+- All four endpoints require `Idempotency-Key` (`lookupIdempotent`/`storeIdempotent` in the same transaction as the effect); replays return original status/body, key reuse with different content returns 409 `idempotency_key_reuse`.
+- Domain errors map to `{code, correlationId, retryable}`: `InvalidWikiInputError`/`InvalidSourceError`/`InvalidPageError` → 400 `invalid_request`, `SourceNotFoundError`/`PageNotFoundError` → shared padded 404 `not_found`, `StaleEditError` → 409 `stale_edit`, `SlugConflictError` → 409 `slug_conflict`.
+- Source ingest response returns source metadata only (not body content); query is `POST` with required idempotency key because it persists an append-only retrieval receipt.
+
+## Validation (STORY-0001)
+
+- Targeted unit: `node --test tests/unit/wiki-api.test.ts` — 5 passed, 0 failed (OpenAPI coverage, schema validation/error shape, auth gate, required key, malformed key).
+- Targeted integration via Compose network: `tests/integration/wiki-api.test.ts` — 2 passed, 0 failed (full loop, idempotent replay/reuse, stale edit, provenance, receipt, outbox audit actions, cross-tenant isolation).
+- `pnpm verify` — architecture check passed, typecheck passed, 220 unit tests passed (0 failed).
+- Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image (documented environment constraint).
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- OpenCode config changes should be reviewed by user; commit/push not performed.
-- Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows).
+- STORY-0001 is committed locally; push requires explicit approval.
+- Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
 
 ## Blockers
 
-- None for framework installation.
+- `minio/mc:RELEASE-2025-04-16T18-13-26Z` image pull fails (`pull access denied`), blocking full Compose stack/full integration suite in this environment; Postgres + Valkey targeted integration runs work via Compose network with the `deps` service.
 
 ## Next action
 
-For the next task: update `.ai/CURRENT_TASK.md`, choose a workflow track, load only relevant context, run targeted validation then `pnpm verify` (and integration when DB behavior changes), and append a concise result to `STATE.md`/`METRICS.md`.
+Next development slice: choose from auth/local tenant hardening, HTTP read/list endpoints, or stale/conflict detection per product priority. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.

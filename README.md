@@ -20,9 +20,10 @@ This direction is inspired by [Andrej Karpathy's LLM Wiki pattern](https://gist.
 
 Implemented today:
 
-- A TypeScript monorepo with a Fastify API foundation, PostgreSQL tenant isolation, append-only page versions, links and graph traversal, audit records, background jobs, and tests.
+- A TypeScript monorepo with a Fastify HTTP API, PostgreSQL tenant isolation, append-only page versions, links and graph traversal, audit records, background jobs, and tests.
 - A framework-independent wiki loop in `@waiqi/wiki`: `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery`. Raw sources are stored immutably with provenance to exact page versions; queries return version-pinned citations and persist a replayable retrieval receipt.
 - A stdio MCP server in `apps/mcp` exposing the loop as tools: `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, and `read_receipt`.
+- HTTP wiki loop endpoints in `apps/api` (see [HTTP API](#http-api)), using the same tenant-scoped loop, request validation, rate limits, idempotency contract, and error shape.
 
 Important limits:
 
@@ -65,6 +66,19 @@ Typical loop:
 5. `save_discovery` → writes a reusable finding back as a versioned page (pass `expectedVersionId` when updating).
 
 MCP calls are tenant-scoped through the same row-level-security transaction context as every other request path. Re-ingesting identical source material is idempotent per tenant, and re-applying an already-linked source to a page is a no-op.
+
+## HTTP API
+
+The Fastify API exposes the same loop at `POST /api/v1/wiki/...`:
+
+| Endpoint | Body | Result |
+|---|---|---|
+| `/wiki/sources` | `{ title, content, contentType?, uri? }` | Source metadata (`created` distinguishes new vs. deduplicated content) |
+| `/wiki/sources/:sourceId/update` | `{ slug? }` | Versioned page, provenance link summary, and synthesizer name |
+| `/wiki/query` | `{ query, limit? }` | Version-pinned citations and a persisted `receiptId` |
+| `/wiki/discoveries` | `{ slug, title, body, expectedVersionId? }` | Versioned page result |
+
+Every endpoint requires an `Idempotency-Key` header and validates input through the endpoint contract (also published at `GET /api/v1/openapi.json`). Replays return the original status/body; reuse with different content returns `409 idempotency_key_reuse`. Errors use `{ code, correlationId, retryable }`. In local development the tenant comes from the gated tenant header stand-in (`ALLOW_HEADER_TENANT`); authentication is still incomplete, so do not expose the API publicly.
 
 The project was previously called `waiqi`. Internal `@waiqi/*` package names and database identifiers remain unchanged in this initial source publication to preserve compatibility.
 

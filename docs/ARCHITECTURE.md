@@ -7,7 +7,7 @@ This is the on-demand architecture reference for Wikern. The authoritative rule 
 - **Monorepo:** pnpm workspace with `apps/*`, `packages/*`, `examples`.
 - **Surfaces:** `apps/api` (Fastify HTTP), `apps/mcp` (stdio MCP JSON-RPC tools server), `apps/worker` (pg-boss/outbox jobs), `apps/web` (config/RLS validation only).
 - **Core composition:** `@waiqi/wiki` owns no tables; it composes `@waiqi/ingestion`, `@waiqi/agent-platform` (synthesis seam), `@waiqi/knowledge` (append-only pages/links), and `@waiqi/retrieval` (search + receipts) inside a caller-provided `UnitOfWork`.
-- **Thin surfaces:** MCP/API validate input and perform reads; domain packages are the single writers of their tables/entities.
+- **Thin surfaces:** MCP/API validate input and perform reads; domain packages are the single writers of their tables/entities. HTTP routes delegate to `@waiqi/wiki` and map domain errors to the standard error shape.
 
 ## Invariants and enforcement
 
@@ -20,11 +20,13 @@ This is the on-demand architecture reference for Wikern. The authoritative rule 
 | AD-9 | Each domain package is sole writer of its entities/tables | package boundaries + architecture edges; see `docs/CODE_MAP.md` |
 | — | Append-only page versions and evidence/sources/receipts | database triggers in migrations `0010`, `0012`; write APIs only append |
 
-## Data flow: wiki and MCP
+## Data flow: wiki, HTTP API and MCP
 
 ```text
 MCP client (LangGraph / Google ADK / official SDK / any MCP client)
   -> stdio JSON-RPC (apps/mcp: initialize, ping, tools/list, tools/call)
+HTTP client
+  -> Fastify contract (apps/api routes/wiki.ts: validation, idempotency, rate limits)
      -> @waiqi/wiki (one transaction via withTenant)
         ingestWikiSource  -> @waiqi/ingestion (source)
         updateWikiFromSource -> @waiqi/agent-platform draft -> @waiqi/knowledge (page/version/link) + provenance(source_page)
@@ -32,7 +34,7 @@ MCP client (LangGraph / Google ADK / official SDK / any MCP client)
         saveDiscovery     -> @waiqi/knowledge versioned page
 ```
 
-- **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and requires tenant until authentication exists. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`.
+- **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and requires tenant until authentication exists. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`. `apps/api` uses the role `api` config and the gated local tenant-header stand-in until authentication exists.
 - **Transactions:** wiki operations take a `UnitOfWork`; surfaces must not open separate transactions per step and call it the same loop.
 - **Citations/receipts:** query hits name page `versionId`s; receipts record ordered hits and mode (`lexical` until an embedder is provided) so a cited answer can be replayed.
 

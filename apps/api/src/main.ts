@@ -18,6 +18,7 @@ import { loadConfig, ConfigError, assertCannotBypassRls, RlsAssertionError } fro
 import { buildServer } from './server.ts';
 import { checkLiveness, checkReadiness } from './health.ts';
 import { registerOrganizationRoutes } from './routes/organizations.ts';
+import { registerWikiRoutes } from './routes/wiki.ts';
 import {
   MemoryRateLimitStore,
   ValkeyRateLimitStore,
@@ -79,6 +80,7 @@ async function main(): Promise<void> {
     readiness: () => checkReadiness({ pool, ping: () => valkey.ping() }),
   });
   registerOrganizationRoutes(app, pool);
+  registerWikiRoutes(app, pool);
   await app.ready();
 
   const shutdown = async (): Promise<void> => {
