@@ -1,0 +1,9 @@
+# Stories
+
+Story files make Track B/C work explicit and resumable without repeated exploration. Create one from `.ai/templates/STORY.md` when starting a feature or architecture/platform task; small Track A quick fixes may skip a story and record state in `.ai/STATE.md` only.
+
+Naming: `STORY-<number>-<short-slug>.md` (for example `STORY-0001-add-connector.md`).
+
+Keep acceptance criteria, scope, affected modules/files, validation commands, and definition of done current. Link material decisions to ADRs in `docs/adr/`. Do not copy large source excerpts or duplicate README/architecture documentation here.
+
+Active task summary lives in `.ai/CURRENT_TASK.md`; durable state/handoff lives in `.ai/STATE.md`. No story files exist yet beyond this index.

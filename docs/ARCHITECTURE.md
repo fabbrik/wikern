@@ -1,0 +1,63 @@
+# Architecture
+
+This is the on-demand architecture reference for Wikern. The authoritative rule enforcement is `infrastructure/ci/check-architecture.ts`; when this document and the check disagree, fix the mismatch deliberately.
+
+## System shape
+
+- **Monorepo:** pnpm workspace with `apps/*`, `packages/*`, `examples`.
+- **Surfaces:** `apps/api` (Fastify HTTP), `apps/mcp` (stdio MCP JSON-RPC tools server), `apps/worker` (pg-boss/outbox jobs), `apps/web` (config/RLS validation only).
+- **Core composition:** `@waiqi/wiki` owns no tables; it composes `@waiqi/ingestion`, `@waiqi/agent-platform` (synthesis seam), `@waiqi/knowledge` (append-only pages/links), and `@waiqi/retrieval` (search + receipts) inside a caller-provided `UnitOfWork`.
+- **Thin surfaces:** MCP/API validate input and perform reads; domain packages are the single writers of their tables/entities.
+
+## Invariants and enforcement
+
+| ID (as referenced in code) | Rule | Enforcement |
+|---|---|---|
+| AD-10 | Allowed write-dependency edges only; no cycles; `shared` importable by all; `audit` and `billing` leaves | `ALLOWED_EDGES` + cycle check in `infrastructure/ci/check-architecture.ts` |
+| NFR-34 | `process.env` read only in `packages/shared/src/config.ts` | architecture check; `loadConfig(role)` validates and freezes config |
+| AD-5 | Every table has `tenant_id`, ENABLE + FORCE RLS, and a tenant policy; tenant context set via parameterized `set_config`/`withTenant` | architecture check + migration patterns (`migrations/README.md`) |
+| AD-6 | Request-path processes (`api`, `web`, `mcp`) must not receive `WORKER_DATABASE_URL`; only worker may bypass RLS | `loadConfig` rejects worker URL for non-worker roles; startup `assertCannotBypassRls` on request paths; worker is separate |
+| AD-9 | Each domain package is sole writer of its entities/tables | package boundaries + architecture edges; see `docs/CODE_MAP.md` |
+| — | Append-only page versions and evidence/sources/receipts | database triggers in migrations `0010`, `0012`; write APIs only append |
+
+## Data flow: wiki and MCP
+
+```text
+MCP client (LangGraph / Google ADK / official SDK / any MCP client)
+  -> stdio JSON-RPC (apps/mcp: initialize, ping, tools/list, tools/call)
+     -> @waiqi/wiki (one transaction via withTenant)
+        ingestWikiSource  -> @waiqi/ingestion (source)
+        updateWikiFromSource -> @waiqi/agent-platform draft -> @waiqi/knowledge (page/version/link) + provenance(source_page)
+        queryWiki         -> @waiqi/retrieval (lexical/semantic search) + receipt (retrieval_receipt/_hit)
+        saveDiscovery     -> @waiqi/knowledge versioned page
+```
+
+- **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and requires tenant until authentication exists. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`.
+- **Transactions:** wiki operations take a `UnitOfWork`; surfaces must not open separate transactions per step and call it the same loop.
+- **Citations/receipts:** query hits name page `versionId`s; receipts record ordered hits and mode (`lexical` until an embedder is provided) so a cited answer can be replayed.
+
+## Data model and migrations
+
+- Forward-only SQL migrations in `migrations/` (applied by `pnpm db:migrate` under worker role with advisory lock; never edit shipped files).
+- Core tables include organizations/tenant baseline, outbox, audit ledger/chain/retention, idempotency, usage, pages/versions/links, search/embeddings, sources/source_page, retrieval receipts/hits.
+- Append-only trigger pattern: reject UPDATE and top-level DELETE with `restrict_violation`; allow cascade deletes from owning records where designed (`evidence_is_append_only` + `pg_trigger_depth()`).
+- Markdown/JSON content is stored by value; source content digest is unique per tenant for idempotent ingestion.
+
+## Security boundaries
+
+- Authentication is incomplete: local API allows a caller-supplied tenant header (`ALLOW_HEADER_TENANT`, refused in production); MCP tenant is a CLI argument. Neither surface is safe to expose publicly.
+- Never log credentials/PII; structured JSON logs with redaction; correlation/trace headers exist.
+- Do not weaken RLS, append-only triggers, idempotency, rate limits, or SSRF/secrets helpers to make a change pass.
+- Development Compose credentials are public development-only values; never expose the stack to the internet.
+
+## Deliberate seams and current limits
+
+- **Synthesis seam:** `WikiSynthesizer` interface in `@waiqi/agent-platform`; default is deterministic `extractiveSynthesizer`; no LLM provider bundled.
+- **Embedding seam:** `Embedder` interface in `@waiqi/retrieval`; no production provider bundled; lexical fallback is explicit and reported.
+- **Framework neutrality:** examples use MCP clients, not framework integrations baked into core; framework-specific adapters are planned.
+- **Web:** configuration/RLS validator only; no Next.js UI yet.
+- **Outbox/worker consumers:** composition root registers consumers; projection consumers are future work.
+
+## Decision records
+
+See `docs/adr/` for standalone ADRs added by the lean framework. Historical AD-5/6/9/10 identifiers are referenced in source comments and runbooks; no standalone source ADR set existed in this snapshot. Follow `docs/adr/0001-bmad-lean-framework.md` and the ADR template when changing architecture.

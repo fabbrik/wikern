@@ -1,0 +1,42 @@
+# Product Requirements (repository-derived)
+
+> **Source note:** this repository snapshot does not contain a standalone full PRD. This file summarizes the product scope that is evidenced by `README.md`, source documentation comments, runbooks, and code. Do not treat it as a replacement for an external product specification; update it only from verified repository intent.
+
+## Purpose
+
+Wikern enables AI agents built with different frameworks to share one persistent, source-backed wiki without framework-specific storage.
+
+## Core workflow
+
+1. Ingest source material while preserving the original documents.
+2. Synthesize wiki pages, connect concepts, and propose updates.
+3. Query the wiki with citations tied to exact evidence.
+4. Save useful discoveries as durable, versioned knowledge.
+5. *(Planned)* detect stale claims, missing links, and conflicting sources.
+
+The direction is inspired by Andrej Karpathy's LLM Wiki pattern (see `README.md`).
+
+## Implemented scope
+
+- **Wiki loop (`@waiqi/wiki`):** `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, `saveDiscovery`; immutable raw sources with provenance to exact page versions; version-pinned citations and replayable retrieval receipts.
+- **MCP stdio server (`apps/mcp`):** tools `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, `read_receipt`.
+- **Knowledge:** append-only page versions, links/backlinks, page history, list pages.
+- **Retrieval:** lexical search; optional embedding provider interface; retrieval receipts.
+- **Platform:** Fastify HTTP foundation, worker/outbox/audit/retention/billing foundations, PostgreSQL RLS tenant isolation, Docker Compose local environment.
+- **Examples:** deterministic LangGraph + Google ADK MCP clients sharing one tenant (examples, not shipped adapters).
+- **Operational documentation:** failure-mode runbooks in `docs/runbooks/` (some cover planned subsystems and state reachability honestly).
+
+## Known limits / non-goals for this preview
+
+- Authentication and production identity/authorization are incomplete; local API permits a caller-supplied tenant header and MCP takes `--tenant`.
+- No bundled LLM synthesis provider; default synthesis is deterministic extractive.
+- No bundled production embedding provider; query mode is lexical only.
+- `apps/web` validates configuration/RLS; it is not yet a browser UI.
+- Framework-specific adapters, connectors, maintenance workflows, stale/conflict detection, and production deployment are not shipped.
+- This is a development preview; do not expose the Compose stack or use its credentials in production.
+
+## Detailed references
+
+- Status and usage: `README.md`
+- Architecture and invariants: `docs/ARCHITECTURE.md`
+- Failure behavior: `docs/runbooks/README.md` (repository references FR/NFR/AD identifiers from an external planning baseline; do not invent new identifiers)

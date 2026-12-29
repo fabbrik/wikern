@@ -1,0 +1,18 @@
+# Architectural Decision Records
+
+This directory stores standalone ADRs for decisions that affect architecture, security boundaries, data model, or development process. Use `.ai/templates/ADR.md` and link the ADR from the relevant story/CODE_MAP entry.
+
+## Files
+
+- [0001 — Adopt lightweight BMAD Lean development framework](0001-bmad-lean-framework.md)
+
+## Existing architecture decisions referenced in code
+
+No standalone ADR files existed in this snapshot before 0001. The following identifiers are cited in source comments, tests, and runbooks and are recorded in `docs/ARCHITECTURE.md` from repository evidence:
+
+- **AD-5:** RLS tenant isolation and parameterized tenant context.
+- **AD-6:** separate RLS-respecting request-path and RLS-bypassing worker database credentials.
+- **AD-9:** single-writer domain module ownership.
+- **AD-10:** one-way allowed package write-dependency graph, no cycles.
+
+When changing any of these boundaries, create a new numbered ADR rather than editing history silently.

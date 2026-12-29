@@ -118,6 +118,8 @@ migrations/       Forward-only database migrations
 infrastructure/   Docker environment and architecture checks
 examples/         Deterministic cross-framework MCP demo (LangGraph and Google ADK)
 tests/            Unit and integration tests
+docs/             Context, architecture, code map, conventions, tests, ADRs, stories, runbooks
+.ai/              Task state, workflows, templates, model routing, token policy, metrics
 docs/runbooks/    Operational notes, including planned subsystem limitations
 ```
 

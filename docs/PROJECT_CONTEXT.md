@@ -1,0 +1,54 @@
+# Project Context
+
+Wikern is an early-stage, local-first knowledge engine for persistent, source-backed wikis shared by AI agents. It is a **development preview**, not a production-ready service.
+
+## Stack and environment
+
+- **Language/runtime:** TypeScript (strict, TypeScript 7), Node.js 24+, native type-stripping with explicit `.ts` imports; no build step.
+- **Package manager:** pnpm 10.18.0 workspaces (`apps/*`, `packages/*`, `examples`).
+- **Data/infra:** PostgreSQL 18 + pgvector, Valkey, Docker Compose, S3-compatible object storage (MinIO in development).
+- **Surfaces today:** Fastify HTTP API (`apps/api`), stdio MCP tools server (`apps/mcp`), background worker (`apps/worker`), config/RLS check (`apps/web` only).
+- **Default behavior without external providers:** deterministic extractive page synthesis; lexical retrieval (`mode: "lexical"`).
+
+## Architecture in one paragraph
+
+`apps/*` are thin surfaces/composition roots. `packages/*` own domain capabilities with a single public `src/index.ts` boundary and implementation in `src/internal/`. `@waiqi/wiki` orchestrates ingestion, synthesis, knowledge, and retrieval without owning tables. PostgreSQL migrations create tenant-scoped tables with forced RLS; write/request paths use the RLS-constrained `DATABASE_URL`, and only the worker may use `WORKER_DATABASE_URL`. `infrastructure/ci/check-architecture.ts` enforces one-way package edges, no cycles, config-only `process.env` reads, and migration RLS rules.
+
+## Constraints to preserve
+
+- Tenant isolation (RLS + transaction-scoped tenant context), append-only page versions, and source/receipt provenance.
+- Package boundaries and declared dependency edges; no framework dependencies in core packages.
+- Single config module (`packages/shared/src/config.ts`); no ad hoc environment reads.
+- Forward-only migrations; no editing shipped migration files.
+- Honest documentation: planned features (auth, LLM synthesis, embeddings, adapters, UI, connectors) must stay labeled planned.
+- Never commit secrets or expose the development stack.
+
+## Repository map (see `docs/CODE_MAP.md` for detail)
+
+```text
+apps/api         Fastify HTTP API foundation (health/readiness/metrics, organizations)
+apps/mcp         Stdio MCP JSON-RPC tools server over the wiki loop
+apps/worker      Background jobs: outbox, audit chaining, retention, metering
+apps/web         Configuration/RLS validation only (not a UI)
+packages/wiki    Framework-neutral ingest → update → query → save loop
+packages/...     Domain modules (knowledge, retrieval, ingestion, audit, ...)
+examples/        Deterministic LangGraph + Google ADK MCP demo (not adapters)
+migrations/      Forward-only SQL migrations 0001–0012
+docs/            Context, architecture, code map, conventions, ADRs, runbooks
+.ai/             Lightweight task state, workflows, templates, policies
+```
+
+## Existing documentation to reuse
+
+- `README.md` — product overview, commands, current status/limits.
+- `AGENTS.md` — cross-agent bootstrap rules.
+- `CONTRIBUTING.md`, `SECURITY.md` — contribution/security policy.
+- `docs/runbooks/` — failure-mode runbooks (some planned subsystems explicitly marked unreachable).
+- `migrations/README.md` — migration rules.
+- `.opencode/skills/wikern-maintainer/SKILL.md` — OpenCode maintenance checklist.
+
+## Environment notes and known gaps
+
+- Local host integration tests may need Compose service hostnames (`postgres`, `valkey`); see `docs/TEST_STRATEGY.md`.
+- Some integration tests need Docker/Compose; the full `pnpm dev` stack may be affected by image availability in restricted environments.
+- No standalone full PRD or standalone ADRs existed before the lean framework; `docs/PRD.md`, `docs/ARCHITECTURE.md`, and `docs/adr/` record repository-grounded context without inventing requirements.

@@ -1,0 +1,53 @@
+# Code Map
+
+Navigational index, not exhaustive API documentation. Update affected rows when structure moves; do not enumerate every class/method.
+
+## Applications (`apps/`)
+
+| Module | Location / entry | Responsibility | Key public/internal interfaces | Depends on | Tests |
+|---|---|---|---|---|---|
+| API | `apps/api/src/main.ts`, `server.ts`, `contract.ts` | Fastify HTTP foundation; health/readiness/metrics; organizations routes; request contract, rate limits, idempotency, tenant context | `buildServer`, `defineEndpoint`/`registerEndpoint`; routes under `routes/`, controls/security headers | `retrieval`, `knowledge`, `agent-platform`, `governance`, `billing` (+ `shared`) | `tests/integration/{api-contract,health,rate-limit,retention,tenant-isolation,usage}.test.ts`; unit route/control checks |
+| MCP | `apps/mcp/src/main.ts`, `protocol.ts`, `tools.ts`, `operations.ts`; `with-env.sh` | Dependency-free stdio JSON-RPC MCP tools server over wiki loop + read helpers; `--tenant`, optional `--agent-id`; refuses worker credential | `createMcpServer`/`runStdioServer`; tool schemas/validation; SQL operations in `operations.ts` | `wiki`, `ingestion`, `knowledge`, `retrieval` (+ `shared`) | `tests/unit/mcp-protocol.test.ts`, `tests/integration/wiki-loop.test.ts`, `tests/integration/mcp-official-client.test.ts` |
+| Worker | `apps/worker/src/main.ts` | Background jobs/outbox dispatcher, audit chaining, idempotency expiry, storage metering; only process allowed `WORKER_DATABASE_URL` | composition root registers audit consumers | `ingestion`, `index`, `audit`, `notification`, `billing` (+ `shared`) | `tests/integration/{audit-ledger,outbox,usage,retention}.test.ts` |
+| Web | `apps/web/src/main.ts` | Configuration + RLS validation only; not yet a browser UI | startup check using `loadConfig('web')` + `assertCannotBypassRls` | `shared` | `tests/integration/local-environment.test.ts`; unit config tests |
+
+## Domain packages (`packages/`)
+
+All packages export only `src/index.ts`; implementation is under `src/internal/`. Allowed edges are enforced in `infrastructure/ci/check-architecture.ts`.
+
+| Package | Responsibility | Public interface highlights | Allowed domain deps | Notes / tests |
+|---|---|---|---|---|
+| `@waiqi/shared` | Cross-cutting config, errors, UUIDs, events/outbox, metrics, trace, SSRF/secrets helpers; no domain package deps | `loadConfig`, `withTenant` (via shared tenant module), `assertCannotBypassRls`, `newId`, `audit` | none | Only place `process.env` may be read (`src/config.ts`); unit `tenant.test.ts`, `config*.test.ts`, `events.test.ts`, `ssrf.test.ts`, `secrets.test.ts`, `observability.test.ts` |
+| `@waiqi/audit` | Sole writer of audit events/chain/outbox/retention; leaf package | `dispatchOnce`, `chainOnce`, `verifyChain`, canonicalization/hash helpers, retention helpers | none (`shared` only) | `tests/integration/audit-ledger.test.ts`, `outbox.test.ts`, `retention.test.ts`; unit `canonical.test.ts`, `retention-floor.test.ts` |
+| `@waiqi/billing` | Usage metering/storage measurement; leaf package | `measureStorage`, `recordUsage`, `usageForPeriod`, `meterStorageOnce` | none (`shared` only) | `tests/integration/usage.test.ts` |
+| `@waiqi/knowledge` | Sole writer of page/version/current/link; immutable page versions | `createPage`, `editPage`, `readPage`, `readVersion`, `pageHistory`, `listPages`, link/backlink APIs via internal modules | `audit` | Migrations `0010_pages.sql`; page/version tests in `wiki-loop` integration + unit; links in `src/internal/links.ts` |
+| `@waiqi/retrieval` | Search/index/embeddings + retrieval receipts; never imports knowledge | `search`, `embedPending`, `Embedder`, `recordReceipt`, `readReceipt` | `audit` | Migrations `0011_search.sql`, `0012_sources_and_receipts.sql`; unit `hybrid-search.test.ts`; integration `wiki-loop` |
+| `@waiqi/agent-platform` | Synthesis seam + agent policy entities; provider independent | `WikiSynthesizer`, `extractiveSynthesizer`, `slugify`, `extractWikiLinks` | `identity` | Deterministic default offline; unit `synthesis.test.ts` |
+| `@waiqi/ingestion` | Sole writer of `source`/`source_page`; immutable raw sources + provenance | `ingestSource`, `readSource`, `listSources`, `linkSourceToVersion`, `sourceAppliedToPage`, `sourcesForPage` | `knowledge` | Migration `0012`; integration `wiki-loop.test.ts` |
+| `@waiqi/wiki` | Framework-neutral orchestrator (owns no tables): ingest → update → query → save | `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, `saveDiscovery`, `DEFAULT_AGENT_ID` | `agent-platform`, `ingestion`, `knowledge`, `retrieval` | Unit `synthesis.test.ts` + integration `wiki-loop.test.ts`; single UnitOfWork per loop operation |
+| `@waiqi/governance` | Sole writer for review/approval/conflict/freshness/attestation entities | `MODULE_NAME` placeholder today | `knowledge`, `audit` | Placeholder boundary; behavior planned |
+| `@waiqi/identity` | Sole writer for users/agents/credentials/roles/orgs/permissions | `MODULE_NAME` placeholder today | `audit` | Placeholder boundary; behavior planned |
+| `@waiqi/index` | Sole writer for chunk/embedding/search-index records | `MODULE_NAME` placeholder today | `audit` | Placeholder boundary; behavior planned |
+| `@waiqi/notification` | Sole writer for notifications | `MODULE_NAME` placeholder today | `identity` | Placeholder boundary; behavior planned |
+
+## Examples (`examples/`)
+
+| File | Purpose |
+|---|---|
+| `examples/run-demo.ts` | Orchestrates three separate OS processes, each launching `apps/mcp` for one tenant |
+| `examples/langgraph-agent.ts` | LangGraph + `@langchain/mcp-adapters` writer/verifier steps (deterministic, no LLM) |
+| `examples/adk-agent.ts` | Google ADK `McpToolset` query/citation/save/receipt step (deterministic, no LLM) |
+| `examples/shared.ts`, `seed-tenant.ts`, `with-env.sh` | Demo config plumbing, tenant seed helper, environment launcher (unsets `WORKER_DATABASE_URL`) |
+
+Examples are demonstrations, not shipped framework adapters. Run: `pnpm --filter @waiqi/examples demo`.
+
+## Data, infrastructure, tests, docs
+
+- **Migrations:** `migrations/0001_baseline.sql` through `0012_sources_and_receipts.sql`; rules in `migrations/README.md`; runner `migrations/run.ts` (`pnpm db:migrate`).
+- **Compose/local:** `infrastructure/docker/docker-compose.yml`, `infrastructure/docker/Dockerfile`, `infrastructure/postgres/init/*` (extensions, roles). `pnpm dev` / `pnpm dev:down` / `pnpm dev:clean`.
+- **CI:** `.github/workflows/ci.yml` runs `pnpm install --frozen-lockfile` + `pnpm verify` on Node 24.
+- **Architecture check:** `infrastructure/ci/check-architecture.ts` — edges/cycles, config env isolation, route contract backstop, retention/tenant rules, RLS migration coverage. Tested by `tests/unit/architecture-check.test.ts`, `route-contract-check.test.ts`, `control-enforcement.test.ts`.
+- **Unit tests:** `tests/unit/*.test.ts` (fast, no stack) — `pnpm test`.
+- **Integration tests:** `tests/integration/*.test.ts` — require stack; `pnpm test:integration` or Compose network. See `docs/TEST_STRATEGY.md`.
+- **Runbooks:** `docs/runbooks/README.md` indexes 18 failure modes; `tests/unit/runbooks.test.ts` asserts coverage/reachability/citation/index links.
+- **Lean framework context:** `docs/PRD.md`, `docs/PROJECT_CONTEXT.md`, `docs/ARCHITECTURE.md`, `docs/CONVENTIONS.md`, `docs/TEST_STRATEGY.md`, `docs/adr/`, `docs/stories/`, `.ai/`.
