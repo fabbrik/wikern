@@ -61,4 +61,4 @@ This repository starts from a source snapshot. Local agent tooling, private plan
 
 ## Contributing and licensing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). An open-source license has not yet been selected; public source visibility does not itself grant an open-source license. Until a license is added, this is a public development preview rather than a licensed open-source release.
+Wikern is licensed under the [Apache License, Version 2.0](LICENSE). Third-party dependencies retain their respective licenses. See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute.

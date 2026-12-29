@@ -2,6 +2,7 @@
   "name": "wikern",
   "private": true,
   "version": "0.0.0",
+  "license": "Apache-2.0",
   "description": "A living wiki for any AI agent — persistent, source-backed knowledge",
   "packageManager": "pnpm@10.18.0",
   "engines": {
