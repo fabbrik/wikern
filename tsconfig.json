@@ -4,6 +4,7 @@
   "include": [
     "apps/*/src/**/*.ts",
     "packages/*/src/**/*.ts",
+    "examples/**/*.ts",
     "infrastructure/ci/**/*.ts",
     "migrations/**/*.ts",
     "tests/**/*.ts"

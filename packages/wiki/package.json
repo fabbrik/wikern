@@ -1,0 +1,16 @@
+{
+  "name": "@waiqi/wiki",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@waiqi/agent-platform": "workspace:*",
+    "@waiqi/ingestion": "workspace:*",
+    "@waiqi/knowledge": "workspace:*",
+    "@waiqi/retrieval": "workspace:*",
+    "@waiqi/shared": "workspace:*"
+  }
+}

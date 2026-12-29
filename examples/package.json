@@ -1,0 +1,23 @@
+{
+  "name": "@waiqi/examples",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "sh ./with-env.sh node run-demo.ts",
+    "demo:seed": "sh ./with-env.sh node seed-tenant.ts",
+    "demo:langgraph": "sh ./with-env.sh node langgraph-agent.ts",
+    "demo:adk": "sh ./with-env.sh node adk-agent.ts"
+  },
+  "dependencies": {
+    "@google/adk": "2.7.0",
+    "@langchain/core": "1.5.7",
+    "@langchain/langgraph": "1.8.2",
+    "@langchain/mcp-adapters": "2.0.3",
+    "@waiqi/shared": "workspace:*",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.5"
+  }
+}

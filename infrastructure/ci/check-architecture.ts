@@ -69,6 +69,9 @@ const RETENTION_RULE_EXEMPT: readonly string[] = [
 const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   // apps
   api: ['retrieval', 'knowledge', 'agent-platform', 'governance', 'billing'],
+  // MCP is a thin stdio surface over the wiki loop plus read helpers. It owns
+  // no data and reaches the database only through these modules.
+  mcp: ['wiki', 'ingestion', 'knowledge', 'retrieval'],
   web: [],
   // 'billing' added in Story 1.9. Metering must read EVERY tenant's rows to
   // attribute storage, which needs the BYPASSRLS credential — and AD-6 keeps
@@ -77,6 +80,10 @@ const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   // convenience. `billing` remains a leaf, so no cycle is introduced.
   worker: ['ingestion', 'index', 'audit', 'notification', 'billing'],
   // packages
+  // The wiki loop is an orchestrator: it owns no tables and composes ingestion,
+  // synthesis, knowledge and retrieval. Every edge points downward into a
+  // single-writer module, so no cycle is introduced.
+  wiki: ['agent-platform', 'ingestion', 'knowledge', 'retrieval'],
   retrieval: ['audit'],
   knowledge: ['audit'],
   governance: ['knowledge', 'audit'],

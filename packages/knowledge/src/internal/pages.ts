@@ -238,6 +238,52 @@ export async function readPage(uow: UnitOfWork, slug: string): Promise<PageVersi
   return toPageVersion(row);
 }
 
+export interface PageSummary {
+  readonly pageId: string;
+  readonly slug: string;
+  readonly versionId: string;
+  readonly versionNumber: number;
+  readonly title: string;
+  readonly updatedAt: Date;
+}
+
+const LIST_PAGES_SQL = `
+  SELECT p.id            AS page_id,
+         p.slug          AS slug,
+         v.id            AS version_id,
+         v.version_number,
+         v.title,
+         c.updated_at
+  FROM page p
+  JOIN page_current c ON c.page_id = p.id
+  JOIN page_version v ON v.id = c.version_id
+  ORDER BY c.updated_at DESC, p.slug
+  LIMIT $1;
+`;
+
+/** Current pages, most recently updated first. Bodies are omitted. */
+export async function listPages(uow: UnitOfWork, limit = 50): Promise<PageSummary[]> {
+  const capped = Math.min(Math.max(1, Math.trunc(limit)), 500);
+  const result = (await uow.client.query(LIST_PAGES_SQL, [capped])) as {
+    rows: Array<{
+      page_id: string;
+      slug: string;
+      version_id: string;
+      version_number: number;
+      title: string;
+      updated_at: Date;
+    }>;
+  };
+  return result.rows.map((r) => ({
+    pageId: r.page_id,
+    slug: r.slug,
+    versionId: r.version_id,
+    versionNumber: r.version_number,
+    title: r.title,
+    updatedAt: r.updated_at,
+  }));
+}
+
 const READ_VERSION_SQL = `
   SELECT p.id            AS page_id,
          p.slug          AS slug,

@@ -1,8 +1,8 @@
 /**
  * @waiqi/retrieval — public interface.
  *
- * Sole writer (AD-9) of: page_version_embedding, and (from migration 0012) the
- * retrieval receipt tables.
+ * Sole writer (AD-9) of: page_version_embedding, retrieval_receipt and
+ * retrieval_receipt_hit (migration 0012).
  *
  * Only this file is exported. Implementation lives in ./internal and is not
  * reachable from other packages — see package.json "exports".
@@ -45,5 +45,13 @@ export {
   toVectorLiteral,
   type Embedder,
 } from './internal/embedder.ts';
+
+export {
+  recordReceipt,
+  readReceipt,
+  ReceiptNotFoundError,
+  type ReceiptHit,
+  type RetrievalReceipt,
+} from './internal/receipts.ts';
 
 export const MODULE_NAME = 'retrieval' as const;

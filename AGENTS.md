@@ -6,7 +6,7 @@ Wikern is an early-stage TypeScript/Node knowledge engine for a persistent, sour
 
 ## Policy
 
-- Treat the repository as a development preview; do not describe planned MCP, framework adapters, authentication, or UI behavior as implemented.
+- Treat the repository as a development preview; do not describe planned framework adapters, authentication, or UI behavior as implemented, and keep MCP capabilities limited to what `apps/mcp` actually exposes.
 - Never commit `.env` files, credentials, customer documents, or personal data; use `.env.example` as the configuration reference.
 - Preserve tenant isolation, append-only page history, source provenance, and package boundaries.
 - Do not weaken or remove tests to make verification pass.
@@ -43,6 +43,7 @@ Wikern is an early-stage TypeScript/Node knowledge engine for a persistent, sour
 ## Known pitfalls
 
 - The web package currently validates configuration and RLS; it is not yet a browser UI.
+- Wiki synthesis defaults to the deterministic extractive synthesizer; the LLM-backed synthesizer seam exists, but no model provider is bundled.
 - Embeddings currently have an interface but no bundled production provider.
-- The MCP server and framework integrations are planned and must be identified as such.
+- `apps/mcp` is a stdio MCP tools server over the wiki loop; framework-specific adapters and integrations are planned and must be identified as such.
 - Local development currently permits a caller-supplied tenant header; it is unsafe for public deployment.

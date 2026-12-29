@@ -18,9 +18,11 @@ export {
   readPage,
   readVersion,
   pageHistory,
+  listPages,
   type Author,
   type AuthorType,
   type PageVersion,
+  type PageSummary,
   type HistoryEntry,
 } from './internal/pages.ts';
 

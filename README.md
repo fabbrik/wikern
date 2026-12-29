@@ -2,27 +2,87 @@
 
 **A living wiki for any AI agent.**
 
-Wikern is an early-stage knowledge engine for building, maintaining, and querying a persistent, source-backed wiki. Its intended integration surfaces are MCP and a framework-independent API, so agents built with Microsoft Agent Framework, Google ADK, LangChain, LangGraph, and other frameworks can share the same knowledge.
+Wikern is an early-stage knowledge engine for building, maintaining, and querying a persistent, source-backed wiki. It exposes a framework-independent wiki loop and a stdio MCP server, so agents built with Microsoft Agent Framework, Google ADK, LangChain, LangGraph, and other MCP-capable frameworks can share the same knowledge without framework-specific storage.
 
-## The intended workflow
+## The workflow
 
 1. Ingest documents while preserving the original sources.
-2. Use an LLM to synthesize wiki pages, connect concepts, and propose updates.
+2. Synthesize wiki pages, connect concepts, and propose updates.
 3. Query the wiki with citations back to supporting evidence.
 4. Save useful discoveries as durable knowledge.
-5. Detect stale claims, missing links, and conflicting sources.
+5. Detect stale claims, missing links, and conflicting sources. *(planned)*
 
 This direction is inspired by [Andrej Karpathy's LLM Wiki pattern](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f).
 
 ## Current status
 
-**Development preview, not a finished MCP server or a production-ready service.**
+**Development preview, not a production-ready service.**
 
-The source includes a TypeScript monorepo, a Fastify API foundation, PostgreSQL tenant isolation, append-only page versions, links and graph traversal, lexical/vector retrieval primitives, audit records, background jobs, and tests. Some packages are still placeholders. Embeddings have a provider interface but no bundled production provider. The web package validates configuration; it is not yet a browser UI.
+Implemented today:
 
-The end-to-end LLM wiki maintenance loop, MCP server, and framework integrations are planned, not shipped. Authentication is incomplete: the local development stack permits a caller-supplied tenant header. Do not expose this stack publicly or use its example credentials in production.
+- A TypeScript monorepo with a Fastify API foundation, PostgreSQL tenant isolation, append-only page versions, links and graph traversal, audit records, background jobs, and tests.
+- A framework-independent wiki loop in `@waiqi/wiki`: `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery`. Raw sources are stored immutably with provenance to exact page versions; queries return version-pinned citations and persist a replayable retrieval receipt.
+- A stdio MCP server in `apps/mcp` exposing the loop as tools: `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, and `read_receipt`.
+
+Important limits:
+
+- Default synthesis is deterministic and extractive, not LLM-generated. An LLM-backed `WikiSynthesizer` implementing the seam in `@waiqi/agent-platform` can be supplied by a caller, but no provider is bundled.
+- Embeddings have a provider interface but no bundled provider, so `query_wiki` currently reports `mode: "lexical"`.
+- Framework integrations are not shipped as adapters. Any MCP-capable framework can launch the server and use the tools above.
+- Authentication is incomplete. The API permits a caller-supplied tenant header in local development, and the MCP server takes `--tenant <uuid>` because no user/agent authentication model exists yet. Do not expose either surface publicly.
+- The web package validates configuration; it is not yet a browser UI. Some packages remain placeholders.
+
+The next capabilities — LLM-backed synthesis, maintenance/suggestion workflows, stale/conflict detection, and connectors — are planned, not shipped.
+
+## Wiki loop and MCP server
+
+Run the MCP server with the same environment as the API plus an existing tenant id. On the host, copy `.env.example` to `.env` first (its `localhost` URLs match the Compose port mappings). The server refuses to start when `WORKER_DATABASE_URL` is set, so use the launcher, which loads `.env` and removes that worker-only credential before starting:
+
+```sh
+cp .env.example .env
+sh apps/mcp/with-env.sh --tenant <tenant-uuid>
+```
+
+This is a stdio server: stdout carries newline-delimited JSON-RPC 2.0 messages, diagnostics go to stderr. It implements `initialize`, `ping`, `tools/list`, and `tools/call` over MCP protocol versions `2025-06-18` (default), `2025-03-26`, and `2024-11-05`. Example client configuration:
+
+```json
+{
+  "mcpServers": {
+    "wikern": {
+      "command": "sh",
+      "args": ["apps/mcp/with-env.sh", "--tenant", "<tenant-uuid>"]
+    }
+  }
+}
+```
+
+Typical loop:
+
+1. `ingest_source` with a title and content → returns a `source.id`.
+2. `update_wiki` with that source id → creates or appends an immutable page version, links matching `[[page-slug]]` references, and records provenance.
+3. `query_wiki` with a question → returns cited passages (`versionId`, `slug`, body) and a `receiptId`.
+4. `read_receipt` later → returns the exact ordered versions that query returned; `read_version` replays any one of them.
+5. `save_discovery` → writes a reusable finding back as a versioned page (pass `expectedVersionId` when updating).
+
+MCP calls are tenant-scoped through the same row-level-security transaction context as every other request path. Re-ingesting identical source material is idempotent per tenant, and re-applying an already-linked source to a page is a no-op.
 
 The project was previously called `waiqi`. Internal `@waiqi/*` package names and database identifiers remain unchanged in this initial source publication to preserve compatibility.
+
+## Cross-framework example
+
+`examples/` contains a deterministic demo that drives the same stdio MCP server from two independent framework clients against one tenant:
+
+1. A LangChain/LangGraph process uses `@langchain/mcp-adapters` to discover the Wikern tools and runs a LangGraph graph that ingests two sources and derives linked wiki pages.
+2. A Google ADK process uses ADK's `McpToolset` to query the wiki, pin the returned citation to its exact page version, save a discovery page, and verify its retrieval receipt.
+3. A fresh LangGraph process reads the discovery written by ADK and the original source provenance and links, proving shared state across frameworks and processes.
+
+Each step is its own OS process launching its own `apps/mcp` server, and every step uses the framework's real MCP client. The steps are scripted rather than LLM-driven, so the demo needs no model credentials; it is an example, not a shipped framework adapter. With the local Postgres and Valkey services running and migrations applied:
+
+```sh
+pnpm --filter @waiqi/examples demo
+```
+
+The demo creates a fresh tenant and prints a JSON summary; pass `--tenant <uuid>` to reuse a seeded tenant (see `demo:seed`). The official MCP TypeScript SDK compatibility check lives in `tests/integration/mcp-official-client.test.ts`.
 
 ## Local development
 
@@ -42,6 +102,9 @@ The Compose stack supplies development configuration and runs dependency install
 |---|---|
 | `pnpm verify` | Architecture checks, type checking, and unit tests |
 | `pnpm test:integration` | Integration tests; requires the local stack |
+| `pnpm --filter @waiqi/app-mcp start --tenant <uuid>` | Run the stdio MCP server with environment variables already exported |
+| `pnpm --filter @waiqi/app-mcp start:env --tenant <uuid>` | Run the stdio MCP server with repo `.env` loaded and `WORKER_DATABASE_URL` removed |
+| `pnpm --filter @waiqi/examples demo` | Run the deterministic two-framework demo against a local stack |
 | `pnpm db:migrate` | Apply migrations using host environment configuration |
 | `pnpm dev:down` | Stop the local stack and preserve volumes |
 | `pnpm dev:clean` | Stop the stack and delete its data volumes |
@@ -49,10 +112,11 @@ The Compose stack supplies development configuration and runs dependency install
 ## Source layout
 
 ```text
-apps/             API, worker, and web foundation
-packages/         Knowledge, retrieval, identity, audit, and supporting modules
+apps/             API, worker, MCP stdio server, and web foundation
+packages/         Wiki loop, knowledge, retrieval, ingestion, synthesis, identity, audit, and supporting modules
 migrations/       Forward-only database migrations
 infrastructure/   Docker environment and architecture checks
+examples/         Deterministic cross-framework MCP demo (LangGraph and Google ADK)
 tests/            Unit and integration tests
 docs/runbooks/    Operational notes, including planned subsystem limitations
 ```

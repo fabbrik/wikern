@@ -21,6 +21,7 @@
     "verify": "pnpm run check:architecture && pnpm run typecheck && pnpm run test"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@waiqi/retrieval": "workspace:*",
     "@waiqi/shared": "workspace:*",
     "@types/node": "^24.0.0",

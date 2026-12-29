@@ -15,7 +15,7 @@
  * process cannot obtain it from this module even if the variable is set.
  */
 
-export type ProcessRole = 'api' | 'web' | 'worker';
+export type ProcessRole = 'api' | 'web' | 'worker' | 'mcp';
 
 export interface Config {
   readonly role: ProcessRole;
@@ -157,7 +157,7 @@ export function loadConfig(role: ProcessRole, env: Env = process.env): Config {
     secretAccessKey: requireString(env, 'OBJECT_STORAGE_SECRET_ACCESS_KEY', problems),
   } as const;
 
-  const port = requirePort(env, 'PORT', problems, role === 'api' ? 3001 : 3000);
+  const port = requirePort(env, 'PORT', problems, role === 'api' || role === 'mcp' ? 3001 : 3000);
 
   const allowHeaderTenant = env['ALLOW_HEADER_TENANT'] === 'true';
   if (allowHeaderTenant && nodeEnv === 'production') {
