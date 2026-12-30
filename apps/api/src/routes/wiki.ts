@@ -55,7 +55,7 @@ import {
 } from '@wikern/wiki';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
-import { resolveTenant } from '../tenant-context.ts';
+import { resolvePrincipal, type RequestPrincipal } from '../auth.ts';
 import { readKey, runIdempotent } from '../idempotency.ts';
 
 const SourceSchema = Type.Object({
@@ -618,22 +618,26 @@ function missingKeyReply(request: FastifyRequest, reply: FastifyReply): FastifyR
     .send(errorBody('idempotency_key_required', request.correlationId, false));
 }
 
-function readTenantAndKey(
+type AuthenticatedWriteResult =
+  | { readonly ok: true; readonly principal: RequestPrincipal; readonly key: string }
+  | { readonly ok: false };
+
+async function readTenantAndKey(
+  pool: pg.Pool,
   request: FastifyRequest,
   reply: FastifyReply,
-): { tenantId: string; key: string } | FastifyReply {
-  const tenantId = resolveTenant(request, reply);
-  if (tenantId === undefined) return reply;
+): Promise<AuthenticatedWriteResult> {
+  const principal = await resolvePrincipal(pool, request, reply);
+  if (principal === undefined) return { ok: false };
 
   const key = readKey(request, reply);
-  if (key === undefined) return reply;
-  if (key === 'missing') return missingKeyReply(request, reply);
+  if (key === undefined) return { ok: false };
+  if (key === 'missing') {
+    missingKeyReply(request, reply);
+    return { ok: false };
+  }
 
-  return { tenantId, key };
-}
-
-function isFastifyReply(value: { tenantId: string; key: string } | FastifyReply): value is FastifyReply {
-  return !('tenantId' in value);
+  return { ok: true, principal, key };
 }
 
 /**
@@ -647,11 +651,11 @@ async function executeRead(
   reply: FastifyReply,
   run: (uow: UnitOfWork) => Promise<unknown>,
 ): Promise<FastifyReply> {
-  const tenantId = resolveTenant(request, reply);
-  if (tenantId === undefined) return reply;
+  const principal = await resolvePrincipal(pool, request, reply);
+  if (principal === undefined) return reply;
 
   try {
-    const body = await withTenant(pool, tenantId, run);
+    const body = await withTenant(pool, principal.tenantId, run);
     return reply.code(200).send(body);
   } catch (error) {
     return replyForDomainError(error, request, reply);
@@ -664,8 +668,8 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
     API_PREFIX,
     ingestSourceEndpoint,
     async (request, reply) => {
-      const auth = readTenantAndKey(request, reply);
-      if (isFastifyReply(auth)) return auth;
+      const auth = await readTenantAndKey(pool, request, reply);
+      if (!auth.ok) return reply;
 
       const body = request.body as {
         title: string;
@@ -674,12 +678,13 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
         uri?: string;
       };
 
-      return executeIdempotent(pool, auth.tenantId, auth.key, request, reply, async (uow) => {
+      return executeIdempotent(pool, auth.principal.tenantId, auth.key, request, reply, async (uow) => {
         const result = await ingestWikiSource(uow, {
           title: body.title,
           content: body.content,
           ...(body.contentType !== undefined ? { contentType: body.contentType } : {}),
           ...(body.uri !== undefined ? { uri: body.uri } : {}),
+          ...(auth.principal.authMode === 'credential' ? { agentId: auth.principal.actorId } : {}),
         });
         return {
           statusCode: result.created ? 201 : 200,
@@ -694,16 +699,17 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
     API_PREFIX,
     updateWikiEndpoint,
     async (request, reply) => {
-      const auth = readTenantAndKey(request, reply);
-      if (isFastifyReply(auth)) return auth;
+      const auth = await readTenantAndKey(pool, request, reply);
+      if (!auth.ok) return reply;
 
       const { sourceId } = request.params as { sourceId: string };
       const body = request.body as { slug?: string };
 
-      return executeIdempotent(pool, auth.tenantId, auth.key, request, reply, async (uow) => {
+      return executeIdempotent(pool, auth.principal.tenantId, auth.key, request, reply, async (uow) => {
         const result = await updateWikiFromSource(uow, {
           sourceId,
           ...(body.slug !== undefined ? { slug: body.slug } : {}),
+          ...(auth.principal.authMode === 'credential' ? { agentId: auth.principal.actorId } : {}),
         });
         return {
           statusCode: result.created ? 201 : 200,
@@ -731,12 +737,12 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
     API_PREFIX,
     queryWikiEndpoint,
     async (request, reply) => {
-      const auth = readTenantAndKey(request, reply);
-      if (isFastifyReply(auth)) return auth;
+      const auth = await readTenantAndKey(pool, request, reply);
+      if (!auth.ok) return reply;
 
       const body = request.body as { query: string; limit?: number };
 
-      return executeIdempotent(pool, auth.tenantId, auth.key, request, reply, async (uow) => {
+      return executeIdempotent(pool, auth.principal.tenantId, auth.key, request, reply, async (uow) => {
         const result = await queryWiki(uow, {
           query: body.query,
           ...(body.limit !== undefined ? { limit: body.limit } : {}),
@@ -760,8 +766,8 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
     API_PREFIX,
     saveDiscoveryEndpoint,
     async (request, reply) => {
-      const auth = readTenantAndKey(request, reply);
-      if (isFastifyReply(auth)) return auth;
+      const auth = await readTenantAndKey(pool, request, reply);
+      if (!auth.ok) return reply;
 
       const body = request.body as {
         slug: string;
@@ -770,12 +776,13 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
         expectedVersionId?: string;
       };
 
-      return executeIdempotent(pool, auth.tenantId, auth.key, request, reply, async (uow) => {
+      return executeIdempotent(pool, auth.principal.tenantId, auth.key, request, reply, async (uow) => {
         const result = await saveDiscovery(uow, {
           slug: body.slug,
           title: body.title,
           body: body.body,
           ...(body.expectedVersionId !== undefined ? { expectedVersionId: body.expectedVersionId } : {}),
+          ...(auth.principal.authMode === 'credential' ? { agentId: auth.principal.actorId } : {}),
         });
         return {
           statusCode: result.created ? 201 : 200,

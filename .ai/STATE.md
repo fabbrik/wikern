@@ -3,10 +3,10 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** STORY-0004 HTTP history/traversal `de7380f Expose page history and graph traversal over HTTP` (prior: `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
+- **Last committed baseline:** STORY-0005 agent bearer auth `446420a Add agent bearer authentication for HTTP API` (prior: `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
 - **Framework installation:** completed and committed locally; nothing pushed.
-- **Latest slice (committed locally, not pushed):** Project-wide rename to Wikern completed across packages (`@wikern/*`), code identifiers, env/DB/object-storage dev identifiers, compose project, migrations, tests, docs; intentionally updated historical migration role/comments for the rename per maintainer request.
-- **Current capabilities:** wiki loop + stdio MCP server + full HTTP wiki loop/read/list/history/traversal endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
+- **Latest feature slice (committed locally, not pushed):** STORY-0005 Stage 1 agent bearer authentication — migration `0013_identity_credentials.sql`, `@wikern/identity` credential lifecycle, `apps/api/src/auth.ts` resolver on all non-public routes, CLI provisioning in `apps/worker/src/identity-cli.ts`, `CONTROL_STATUS.auth.enforced=true`.
+- **Current capabilities:** wiki loop + stdio MCP server + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth (authorization/scopes not yet enforced) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, MCP still `--tenant`, web is config check only).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -82,7 +82,7 @@
 
 - Maintainer requested removing all old-name references and using Wikern; renamed npm packages (`@wikern/*`), app package names/filters, Fastify decorator (`wikern`), tenant header (`x-wikern-tenant-id`), metric prefix (`wikern_`), token prefix (`wikern_v1_`), database roles/database/dev credentials/object-storage bucket/keys, Compose project (`wikern`), migrations/comments, tests, examples, and docs/state.
 - Deliberate exception to the usual no-edit-shipped-migrations rule: historical migrations contained old role identifiers that a fresh database initialized with new roles would reference; updated for consistency with the requested rename before any production release baseline.
-- Local Compose data stack recreated under project `wikern` with a fresh volume; old `waiqi_*` volumes/containers were preserved/stopped, not deleted. No git history rewrite performed.
+- Local Compose data stack recreated under project `wikern` with a fresh volume; prior-prefixed volumes/containers were preserved/stopped, not deleted. No git history rewrite performed.
 
 ## Validation (project rename)
 
@@ -93,11 +93,30 @@
 - Fresh `wikern` Postgres/Valkey stack: all 13 migrations applied; Compose-network integration `tests/integration/api-contract.test.ts tests/integration/wiki-api.test.ts` — 28 passed, 0 failed.
 - Full integration suite not run (minio/mc pull unavailable).
 
+## Decisions made (2026-12-29 STORY-0005 agent bearer auth)
+
+- Accepted ADR 0002 Stage 1 with recommended defaults: opaque tenant-bound `wikern_v1_<tenant-uuid>_<43-char-secret>` bearer tokens, SHA-256 digest stored in `agent_credential` with forced RLS; tenant prefix opens `withTenant` before lookup so request path keeps RLS without any unscoped credential table.
+- `@wikern/identity` owns `agent` + `agent_credential` (migration 0013) and implements create/issue/authenticate/revoke with audit entries (`agent.created`, `credential.issued`, `credential.revoked`) in the same transaction.
+- `apps/api/src/auth.ts` `resolvePrincipal` enforces bearer auth before the gated `ALLOW_HEADER_TENANT` dev fallback; rejects malformed/unknown/revoked/expired tokens and conflicting tenant headers with the standard 401; `CONTROL_STATUS.auth.enforced=true` and `registerEnforcement('auth')` adjacent to resolver.
+- Wiki writes pass authenticated agent id as `agentId` so page authors reflect the real agent; reads use principal tenant.
+- CLI `pnpm identity:issue` / `pnpm identity:revoke` in `apps/worker/src/identity-cli.ts` uses worker-role env config but connects with RLS-respecting `DATABASE_URL` inside `withTenant`; token printed once. Edges added: `api -> identity`, `worker -> identity`.
+- Deliberate follow-ups: authorization/scopes still unenforced (Story 3.2), MCP credential auth still pending; `ALLOW_HEADER_TENANT` remains dev/test-only.
+
+## Validation (STORY-0005)
+
+- `pnpm run check:architecture` passed (16 modules, 19 migration tables RLS-enabled/forced/policied).
+- `pnpm run typecheck` passed.
+- Unit: `node --test tests/unit/wiki-api.test.ts tests/unit/identity-credentials.test.ts` — 12 passed, 0 failed.
+- Compose-network integration: `tests/integration/auth.test.ts tests/integration/api-contract.test.ts tests/integration/wiki-api.test.ts` — 31 passed, 0 failed.
+- `pnpm verify` — architecture check passed, typecheck passed, 227 unit tests passed (0 failed).
+- Additional Compose-network suites passed after rename: `health`, `rate-limit`, `tenant-isolation`, `audit-ledger` (65) and `outbox`, `retention`, `usage`, `wiki-loop`, `mcp-official-client` (58).
+- Fresh `wikern` Postgres/Valkey stack migration applied all 13 migrations; full `pnpm test:integration` not run (minio/mc image unavailable; local-environment needs Docker CLI in test container).
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 through STORY-0004 are committed locally; push requires explicit approval.
-- Authentication/principal resolution remains the gated `ALLOW_HEADER_TENANT` stand-in; proposed decision is drafted in `docs/adr/0002-authentication-principal-model.md` (Status: Proposed) and awaits human approval/open-question answers before implementation.
+- STORY-0001 through STORY-0005 and project rename are committed locally; push requires explicit approval.
+- Authorization/scopes (Story 3.2) and MCP credential auth remain unimplemented; any valid API credential currently acts across its tenant and MCP uses `--tenant`. Preview must not be exposed publicly.
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
 - Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
 
@@ -107,4 +126,4 @@
 
 ## Next action
 
-Review and decide on proposed `docs/adr/0002-authentication-principal-model.md` (open questions: credential model approval, provisioning mechanism, scope enforcement timing, MCP timing). After acceptance, open a Track C story for identity credentials/auth enforcement. Do not expose API/MCP publicly until auth lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+Next options: implement Stage 2 authorization/scopes (Story 3.2) and MCP credential auth under ADR 0002, or define product roadmap stories (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until authorization and MCP auth land. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.

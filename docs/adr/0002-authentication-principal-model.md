@@ -1,9 +1,9 @@
 # ADR 0002 — Authenticate request principals with tenant-bound hashed credentials
 
-- **Status:** Proposed (requires human approval before implementation)
+- **Status:** Accepted (Stage 1 implemented in STORY-0005; Stages 2+ remain planned)
 - **Date:** 2026-12-29
-- **Deciders:** Repository maintainer(s)
-- **Related:** `apps/api/src/tenant-context.ts`, `apps/api/src/controls.ts`, `packages/identity`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, Track C story required before coding
+- **Deciders:** Repository maintainer(s) (approved Stage 1 via "continue" with recommended defaults)
+- **Related:** `apps/api/src/auth.ts`, `apps/api/src/controls.ts`, `packages/identity`, `migrations/0013_identity_credentials.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, `docs/stories/STORY-0005-agent-bearer-auth.md`
 
 ## Context
 
@@ -51,14 +51,20 @@ Implement authentication in bounded stages, starting with agent API credentials 
 - **External OIDC/identity provider:** deferred — external dependency and configuration not needed for first-party agents; can be added as an adapter later.
 - **Single unscoped credential lookup table:** rejected — violates tenant-scoped table/RLS policy.
 
-## Open questions requiring approval
+## Resolved Stage 1 decisions
 
-1. Approve the opaque tenant-bound agent credential model (or choose OIDC/JWT first)?
-2. For the first implementation slice, should credential issuance be a CLI using worker/admin DB credentials, or a separate admin bootstrap flow?
-3. Should the first slice enforce credential scopes (and mark `authorization` enforced) or keep authorization pending Story 3.2?
-4. Should MCP credential support land in the same story or a follow-up?
+1. Opaque tenant-bound agent credentials accepted (OIDC/JWT deferred).
+2. Provisioning is a worker-environment CLI (`pnpm identity:issue` / `pnpm identity:revoke`) connecting with `DATABASE_URL` inside `withTenant`; it writes audit entries and prints the token once.
+3. Authorization/scopes remain pending Story 3.2; `CONTROL_STATUS.authorization` stays unenforced and any valid credential may call endpoints within its own tenant. `CONTROL_STATUS.auth` is enforced.
+4. MCP credential support is a follow-up; MCP still uses `--tenant` locally and must not be exposed publicly.
+
+## Implemented Stage 1 evidence
+
+- Migration `0013_identity_credentials.sql` creates `agent` and `agent_credential` with forced RLS and hashed token storage.
+- `@wikern/identity` exposes `createAgent`, `issueCredential`, `authenticateCredential`, `revokeCredential`, and token helpers; `apps/api/src/auth.ts` enforces bearer auth with the gated header fallback; all non-public organization and wiki routes resolve principals through it.
+- Unit tests `tests/unit/identity-credentials.test.ts` and integration `tests/integration/auth.test.ts` cover token parsing, hashed storage, expiry/revocation, cross-tenant denial, bearer-authorized loop attribution, and CLI provisioning. `pnpm verify` and targeted Compose-network integration suites pass.
 
 ## Validation / follow-up
 
-- Do not implement until this ADR is accepted by a human (Track C).
-- Required once approved: migration RLS checks, `@wikern/identity` unit tests, API/unit/integration tests for credential lifecycle and cross-tenant denial, production config refusal tests, updated runbooks/docs/CODE_MAP, and full targeted integration plus `pnpm verify`.
+- Stage 2 (Story 3.2): users/roles/effective permission sets + credential scopes; only then mark `authorization` enforced.
+- Follow-up: MCP credential support, credential rotation/admin API if needed, and removing the development header stand-in once clients/tests migrate.

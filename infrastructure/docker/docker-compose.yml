@@ -130,9 +130,9 @@ services:
       OBJECT_STORAGE_BUCKET: wikern-attachments
       OBJECT_STORAGE_ACCESS_KEY_ID: wikern_dev
       OBJECT_STORAGE_SECRET_ACCESS_KEY: wikern_dev_only
-      # Development only. loadConfig REFUSES to start with this enabled in
-      # production — it lets any caller name any tenant. Removed entirely when
-      # authentication lands in Story 2.3.
+      # Development-only fallback for local clients before bearer credentials
+      # are provisioned (see README). loadConfig REFUSES to start with this
+      # enabled in production — it lets any caller name any tenant.
       ALLOW_HEADER_TENANT: 'true'
     ports:
       - '3001:3001'

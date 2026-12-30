@@ -4,16 +4,16 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * THIS IS A STAND-IN AND IT IS GATED
  *
- * Authentication is Story 2.3 and the effective permission set is Story 3.2.
- * Until those exist, an endpoint that reads tenant data has no authenticated
- * principal to derive a tenant from.
+ * Bearer credentials are the primary authentication path (`apps/api/src/auth.ts`,
+ * ADR 0002). This header fallback exists only for local development/tests until
+ * every client and test uses credentials and the stand-in can be removed.
  *
  * Accepting a tenant from a request header is, on its own, a complete
  * authorization bypass: any caller could name any tenant. It is therefore:
  *
  *   - OFF by default (`ALLOW_HEADER_TENANT` must be explicitly enabled)
  *   - IMPOSSIBLE in production — `loadConfig` refuses to start
- *   - replaced entirely by Story 2.3, not merely supplemented
+ *   - checked only after bearer authentication is absent
  *
  * The alternative was to build no tenant-scoped endpoint at all until Epic 2,
  * which would leave FR-212's uniformity and the error contract unexercised

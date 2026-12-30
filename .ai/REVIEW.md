@@ -57,3 +57,22 @@
   - Verified behavior: history newest-first with limit enforcement; traversal depth 0/default/2 behavior, missing/cross-tenant padded 404s, invalid input 400, auth 401.
 - **Validation evidence:** `pnpm run typecheck`; `node --test tests/unit/wiki-api.test.ts` (9/9); Compose-network `tests/integration/wiki-api.test.ts` (4/4); `pnpm verify` (architecture check, typecheck, 224 unit tests, 0 failures).
 - **Follow-ups:** Commit locally; auth remains Track C and requires an ADR + explicit scope decision before implementation.
+
+## 2026-12-29 — Project rename to Wikern
+
+- **Scope:** repository-wide rename of packages, code identifiers, env/DB/object-storage dev identifiers, compose project, migrations/comments, tests, examples, docs/state.
+- **Reviewer:** Same-session review; maintainer explicitly requested removing all old-name references.
+- **Findings:** no leftover old-name references in working tree; generated node_modules stale scope link removed; fresh compose stack and all migrations pass. Historical migrations were edited to match renamed roles (explicit maintainer-requested exception before a production release baseline); git history not rewritten.
+- **Validation evidence:** `pnpm install --frozen-lockfile`; `check:architecture`; `typecheck`; 224 unit tests; fresh `wikern` Postgres/Valkey migration + Compose-network `api-contract`/`wiki-api` 28 pass.
+
+## 2026-12-29 — STORY-0005 agent bearer authentication
+
+- **Scope:** `migrations/0013_identity_credentials.sql`, `packages/identity`, `apps/api/src/auth.ts`, route integration, `apps/worker/src/identity-cli.ts`, manifests/edges/root scripts, unit/integration tests, ADR/docs/state.
+- **Reviewer:** Same-session review against ADR 0002 Stage 1 and story acceptance criteria; independent model review not used.
+- **Acceptance check:** bearer credentials enforced on all non-public routes before gated dev header fallback; token hashes only stored; tenant lookup via embedded tenant id keeps RLS intact; expired/revoked/unknown/malformed tokens and tenant-header mismatch return standard 401; wiki writes attributed to authenticated agent; auth control enforced; authorization honestly left unenforced; CLI issue/revoke audited and covered by integration test; no new env vars.
+- **Findings:** no blocking or high-severity defects found.
+  - Low risk: token carries visible tenant id (not a secret) and authentication adds one DB lookup per request; tokens never stored plaintext or logged, authorization header redaction already configured.
+  - Low risk: any valid credential for a tenant can call all endpoints in that tenant until Story 3.2 scopes/roles land; documented in README/PRD/ARCHITECTURE/ADR.
+  - Follow-up: remove dev header stand-in and add MCP credential auth after clients/tests migrate.
+- **Validation evidence:** `check:architecture`; `typecheck`; unit 12 targeted (227 full); Compose-network integration `auth`+`api-contract`+`wiki-api` 31 pass (includes CLI provisioning/revocation); fresh-stack migration 0013 applied with RLS checks.
+- **Follow-ups:** Commit locally; do not push without approval.

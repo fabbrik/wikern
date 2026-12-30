@@ -14,6 +14,8 @@
     "dev:down": "docker compose -f infrastructure/docker/docker-compose.yml down",
     "dev:clean": "docker compose -f infrastructure/docker/docker-compose.yml down -v",
     "db:migrate": "node migrations/run.ts",
+    "identity:issue": "node apps/worker/src/identity-cli.ts issue",
+    "identity:revoke": "node apps/worker/src/identity-cli.ts revoke",
     "typecheck": "tsc --noEmit",
     "check:architecture": "node infrastructure/ci/check-architecture.ts",
     "test": "node --test --test-concurrency=1 \"tests/unit/*.test.ts\"",

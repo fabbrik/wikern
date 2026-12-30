@@ -70,7 +70,7 @@ const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   // apps
   // The HTTP surface composes the same framework-neutral wiki loop as MCP and
   // uses ingestion/knowledge/retrieval read helpers; it owns no domain tables.
-  api: ['wiki', 'ingestion', 'retrieval', 'knowledge', 'agent-platform', 'governance', 'billing'],
+  api: ['wiki', 'ingestion', 'identity', 'retrieval', 'knowledge', 'agent-platform', 'governance', 'billing'],
   // MCP is a thin stdio surface over the wiki loop plus read helpers. It owns
   // no data and reaches the database only through these modules.
   mcp: ['wiki', 'ingestion', 'knowledge', 'retrieval'],
@@ -80,7 +80,7 @@ const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   // that credential unreachable from the API. So the privileged measurement can
   // only run in the worker, and this edge is a consequence of AD-6 rather than a
   // convenience. `billing` remains a leaf, so no cycle is introduced.
-  worker: ['ingestion', 'index', 'audit', 'notification', 'billing'],
+  worker: ['ingestion', 'identity', 'index', 'audit', 'notification', 'billing'],
   // packages
   // The wiki loop is an orchestrator: it owns no tables and composes ingestion,
   // synthesis, knowledge and retrieval. Every edge points downward into a

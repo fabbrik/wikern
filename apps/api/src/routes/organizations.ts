@@ -12,7 +12,7 @@ import type pg from 'pg';
 import { withTenant, audit } from '@wikern/shared';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
-import { resolveTenant } from '../tenant-context.ts';
+import { resolvePrincipal } from '../auth.ts';
 import { runIdempotent, readKey } from '../idempotency.ts';
 
 const OrganizationSchema = Type.Object({
@@ -58,12 +58,12 @@ interface OrgRow {
 export function registerOrganizationRoutes(app: FastifyInstance, pool: pg.Pool): void {
   registerEndpoint(app, API_PREFIX, getOrganization,
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const tenantId = resolveTenant(request, reply);
-      if (tenantId === undefined) return reply;
+      const principal = await resolvePrincipal(pool, request, reply);
+      if (principal === undefined) return reply;
 
       const { id } = request.params as { id: string };
 
-      const row = await withTenant(pool, tenantId, async (uow) => {
+      const row = await withTenant(pool, principal.tenantId, async (uow) => {
         const result = (await uow.client.query(
           'SELECT id, name, created_at FROM organizations WHERE id = $1;',
           [id],
@@ -82,8 +82,10 @@ export function registerOrganizationRoutes(app: FastifyInstance, pool: pg.Pool):
 
   registerEndpoint(app, API_PREFIX, createOrganization,
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const tenantId = resolveTenant(request, reply);
-      if (tenantId === undefined) return reply;
+      const principal = await resolvePrincipal(pool, request, reply);
+      if (principal === undefined) return reply;
+
+      const tenantId = principal.tenantId;
 
       // FR-167: this endpoint declares `idempotency: 'key-required'`, so the
       // key is mandatory and a replay must return the ORIGINAL response.

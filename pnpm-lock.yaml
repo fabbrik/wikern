@@ -69,6 +69,9 @@ importers:
       '@wikern/governance':
         specifier: workspace:*
         version: link:../../packages/governance
+      '@wikern/identity':
+        specifier: workspace:*
+        version: link:../../packages/identity
       '@wikern/ingestion':
         specifier: workspace:*
         version: link:../../packages/ingestion
@@ -132,6 +135,9 @@ importers:
       '@wikern/billing':
         specifier: workspace:*
         version: link:../../packages/billing
+      '@wikern/identity':
+        specifier: workspace:*
+        version: link:../../packages/identity
       '@wikern/index':
         specifier: workspace:*
         version: link:../../packages/index

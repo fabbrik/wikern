@@ -13,6 +13,7 @@
     "@wikern/agent-platform": "workspace:*",
     "@wikern/billing": "workspace:*",
     "@wikern/governance": "workspace:*",
+    "@wikern/identity": "workspace:*",
     "@wikern/ingestion": "workspace:*",
     "@wikern/knowledge": "workspace:*",
     "@wikern/retrieval": "workspace:*",

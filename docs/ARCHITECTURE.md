@@ -7,7 +7,7 @@ This is the on-demand architecture reference for Wikern. The authoritative rule 
 - **Monorepo:** pnpm workspace with `apps/*`, `packages/*`, `examples`.
 - **Surfaces:** `apps/api` (Fastify HTTP), `apps/mcp` (stdio MCP JSON-RPC tools server), `apps/worker` (pg-boss/outbox jobs), `apps/web` (config/RLS validation only).
 - **Core composition:** `@wikern/wiki` owns no tables; it composes `@wikern/ingestion`, `@wikern/agent-platform` (synthesis seam), `@wikern/knowledge` (append-only pages/links), and `@wikern/retrieval` (search + receipts) inside a caller-provided `UnitOfWork`.
-- **Thin surfaces:** MCP/API validate input and perform reads; domain packages are the single writers of their tables/entities. HTTP routes delegate to `@wikern/wiki` for writes and to domain read helpers for pages/versions/sources/receipts, mapping domain errors to the standard error shape.
+- **Thin surfaces:** MCP/API validate input and perform reads; domain packages are the single writers of their tables/entities. HTTP routes delegate to `@wikern/wiki` for writes and to domain read helpers for pages/versions/sources/receipts, mapping domain errors to the standard error shape. Non-public HTTP routes resolve a tenant/principal via `apps/api/src/auth.ts` (bearer credential in `agent_credential`, or gated dev header fallback) before opening `withTenant`.
 
 ## Invariants and enforcement
 
@@ -34,7 +34,7 @@ HTTP client
         saveDiscovery     -> @wikern/knowledge versioned page
 ```
 
-- **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and requires tenant until authentication exists. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`. `apps/api` uses the role `api` config and the gated local tenant-header stand-in until authentication exists.
+- **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and still requires tenant until MCP credential auth lands. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`. `apps/api` uses role `api` config; non-public routes call `resolvePrincipal` (bearer token parsed for tenant id → `withTenant` → hashed lookup; or `ALLOW_HEADER_TENANT` dev fallback). `pnpm identity:issue`/`identity:revoke` run in `apps/worker/src/identity-cli.ts` using worker-role environment but connect with the RLS-respecting `DATABASE_URL` inside `withTenant`.
 - **Transactions:** wiki operations take a `UnitOfWork`; surfaces must not open separate transactions per step and call it the same loop.
 - **Citations/receipts:** query hits name page `versionId`s; receipts record ordered hits and mode (`lexical` until an embedder is provided) so a cited answer can be replayed.
 
@@ -47,7 +47,7 @@ HTTP client
 
 ## Security boundaries
 
-- Authentication is incomplete: local API allows a caller-supplied tenant header (`ALLOW_HEADER_TENANT`, refused in production); MCP tenant is a CLI argument. Neither surface is safe to expose publicly.
+- HTTP agent authentication is enforced on non-public routes with tenant-bound hashed bearer credentials; authorization/scopes are not yet enforced (any valid credential acts within its tenant). The header fallback is dev/test only (`ALLOW_HEADER_TENANT`, refused in production). MCP still uses a CLI tenant argument. Do not expose either surface publicly until authorization/MCP auth exist.
 - Never log credentials/PII; structured JSON logs with redaction; correlation/trace headers exist.
 - Do not weaken RLS, append-only triggers, idempotency, rate limits, or SSRF/secrets helpers to make a change pass.
 - Development Compose credentials are public development-only values; never expose the stack to the internet.

@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node src/main.ts"
+    "start": "node src/main.ts",
+    "identity:issue": "node src/identity-cli.ts issue",
+    "identity:revoke": "node src/identity-cli.ts revoke"
   },
   "dependencies": {
     "@wikern/audit": "workspace:*",
+    "@wikern/identity": "workspace:*",
     "@wikern/ingestion": "workspace:*",
     "@wikern/index": "workspace:*",
     "@wikern/notification": "workspace:*",

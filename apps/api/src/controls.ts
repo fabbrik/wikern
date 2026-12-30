@@ -4,9 +4,9 @@
  * ── The problem this solves ─────────────────────────────────────────────────
  *
  * Every endpoint declares all eight FR-167 dimensions, and `check-architecture`
- * fails the build if one is missing. That check passes today while two of the
- * declared controls enforce nothing: `authorization` has no permission service
- * behind it (Story 3.2) and `rateLimit` has no limiter behind it (Story 1.7).
+ * fails the build if one is missing. That check passes while declared controls
+ * can still enforce nothing: `authorization` has no permission service behind
+ * it (Story 3.2) and `auditBehavior` is still handler-by-hand.
  *
  * So the contract currently certifies controls that do not exist, and CI reports
  * green. That is worse than having no contract, because a green check reads as
@@ -53,7 +53,7 @@ export const CONTROL_STATUS: Readonly<Record<ControlName, ControlStatus>> = {
   // declared audit actually happened.
   audit: { enforced: false, owner: 'Story 1.4 follow-up — handlers call audit() by convention only' },
 
-  auth: { enforced: false, owner: 'Story 2.3 — authentication' },
+  auth: { enforced: true, owner: 'Story 2.3 — ADR 0002 bearer credentials + gated header stand-in' },
   authorization: { enforced: false, owner: 'Story 3.2 — effective permission set (AD-4)' },
   rateLimit: { enforced: true, owner: 'Story 1.7 — fixed-window limiter, Valkey-backed' },
 };
