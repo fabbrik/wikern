@@ -1,8 +1,8 @@
 # ADR 0003 — Users, roles, and effective permission sets for action authorization
 
-- **Status:** Proposed (requires human approval before implementation)
+- **Status:** Accepted (implemented in STORY-0008)
 - **Date:** 2026-12-29
-- **Deciders:** Repository maintainer(s)
+- **Deciders:** Repository maintainer(s) (approved 2026-12-29 via "proceed" with the five recommended defaults)
 - **Related:** ADR 0002 (stages 1–3 implemented), `packages/identity`, `packages/shared/src/repository.ts`, `apps/api/src/auth.ts`, `apps/mcp/src/auth.ts`, `apps/worker/src/identity-cli.ts`, `docs/runbooks/permission-service-fails.md`, `docs/runbooks/permission-change-mid-flight.md`, `docs/stories/STORY-0008-users-roles-effective-permissions.md`
 
 ## Context
@@ -110,8 +110,19 @@ Every mutation writes an audit event in the same transaction and returns structu
 4. **Epoch granularity:** one monotonic tenant `authorization_epoch` bumped in the same transaction on permission mutations (recommended); per-principal epoch later if needed.
 5. **Scope of ACLs:** action-level permissions for the tenant only; per-resource ACLs/spaces/collections deferred (recommended).
 
+## Approval record
+
+- 2026-12-29: maintainer approved ADR 0003 with "proceed" and the five recommended defaults: (1) agents with role assignments use role-union ∩ credential scopes, agents without roles keep credential scopes alone; (2) admin-provisioned `app_user` + role assignments only, login/sessions/OIDC deferred; (3) no built-in roles seeded, roles created via CLI; (4) one monotonic tenant `authorization_epoch` bumped transactionally on permission mutations; (5) action-level tenant permissions only, per-resource ACLs/spaces/collections deferred.
+
+## Implemented evidence (STORY-0008)
+
+- `migrations/0015_roles_effective_permissions.sql` adds `app_user`, `role`, `role_scope`, `agent_role`, `user_role`, and `authorization_epoch` with forced tenant RLS and composite tenant FKs (plus `(tenant_id, id)` uniqueness on `agent`); applied locally as migration 15/15.
+- `@wikern/identity` adds `createRole`/`listRoles`/`setRoleScopes`, `createUser`/`listUsers`, `assignRoleToAgent`/`assignRoleToUser`, `getAuthorizationEpoch`/`bumpAuthorizationEpoch`, and `resolveEffectivePermissionSet` plus pure `evaluateAgentPermission`/`evaluateUserPermission`; role/scope/assignment/credential mutations bump the epoch and audit in the same transaction, while idempotent re-assignments do not bump/audit again.
+- Resolution verifies the agent/user exists in the tenant and reads current role/scope rows per request/tool call with no cache; `credentialId`/`credentialScopes` come from the authenticated credential. HTTP `apps/api/src/auth.ts` and MCP `apps/mcp/src/auth.ts` keep `403 forbidden`/MCP `forbidden` and `401`/`unauthenticated` behavior; dev fallback semantics and production refusal are unchanged.
+- Worker CLI adds `role:create`, `role:assign` (exactly one of `--agent-id`/`--user-id`), and `user:create` with matching root/worker scripts; existing `issue`/`revoke` remain.
+- Validation: `pnpm verify` passed; Compose-network `tests/integration/roles.test.ts`, `tests/integration/mcp-auth.test.ts`, `tests/integration/auth.test.ts`, and related suites passed; see STORY-0008 and `.ai/STATE.md` for exact counts.
+
 ## Validation / follow-up
 
-- Requires explicit human approval of the questions above before implementation (Track C).
-- Validation after implementation: migration 0015 on local Postgres + RLS checks; unit tests for role scope validation, effective decision semantics (legacy/intersection/wildcards/empty/fail-closed), epoch bump + audit; integration tests for role CRUD/assign CLI, HTTP + MCP allow/deny after role/credential changes, cross-tenant isolation, revoke/expiry, and dev-fallback refusal in production; `pnpm verify`; targeted Compose-network suites.
-- Update ADR/README/PRD/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/runbook reachability and `.ai` state when implemented.
+- Deferred to separate decisions/stories: user login/sessions/OIDC, per-resource ACLs/spaces/collections, role hierarchy inheritance, role admin API/UI, permission caching/materialized projections, `UnitOfWork` permission widening, credential rotation/admin API, removing the gated dev fallback.
+- Runbooks `permission-service-fails` and `permission-change-mid-flight` remain labeled not reachable because no separate Permission Service, projection fencing/metrics/alerting, or in-flight delivery re-check exists; their partial in-process behavior is noted there.

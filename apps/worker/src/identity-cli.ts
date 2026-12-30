@@ -1,14 +1,18 @@
 /**
- * Local provisioning CLI for agent bearer credentials (ADR 0002).
+ * Local provisioning CLI for agent credentials, users, roles, and role
+ * assignments (ADR 0002 / ADR 0003).
  *
  * Usage (worker-role environment required by loadConfig):
  *   pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:issue -- --tenant <uuid> --agent-id <uuid> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:revoke -- --tenant <uuid> --credential <uuid>
+ *   pnpm identity:role:create -- --tenant <uuid> --name <name> --scope <scopes>
+ *   pnpm identity:role:assign -- --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>
+ *   pnpm identity:user:create -- --tenant <uuid> --name <name>
  *
  * `--scope` is a comma-separated list of endpoint actions (`wiki.page.read`),
  * namespace wildcards (`wiki.*`), or `*`. Scopes are required and stored with
- * the credential's hash.
+ * the credential's hash / as role grants.
  *
  * The plaintext token is printed once on stdout by `issue`; only its hash is
  * stored. This CLI uses the RLS-respecting DATABASE_URL inside `withTenant`, so
@@ -18,7 +22,16 @@
 
 import pg from 'pg';
 import { ConfigError, loadConfig, withTenant } from '@wikern/shared';
-import { createAgent, issueCredential, revokeCredential } from '@wikern/identity';
+import {
+  assignRoleToAgent,
+  assignRoleToUser,
+  createAgent,
+  createRole,
+  createUser,
+  getAuthorizationEpoch,
+  issueCredential,
+  revokeCredential,
+} from '@wikern/identity';
 
 function parseFlags(argv: readonly string[]): Map<string, string> {
   const flags = new Map<string, string>();
@@ -51,10 +64,23 @@ function required(flags: Map<string, string>, key: string): string {
   return value;
 }
 
+function parseScopeFlag(flags: Map<string, string>): string[] {
+  const scopes = required(flags, 'scope')
+    .split(',')
+    .map((scope) => scope.trim())
+    .filter((scope) => scope.length > 0);
+  if (scopes.length === 0) throw new Error('--scope must name at least one action or wildcard');
+  return scopes;
+}
+
+const COMMANDS = new Set(['issue', 'revoke', 'role:create', 'role:assign', 'user:create']);
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
-  if (command !== 'issue' && command !== 'revoke') {
-    throw new Error('command must be "issue" or "revoke"');
+  if (command === undefined || !COMMANDS.has(command)) {
+    throw new Error(
+      'command must be one of "issue", "revoke", "role:create", "role:assign", or "user:create"',
+    );
   }
   const flags = parseFlags(rest);
 
@@ -66,11 +92,7 @@ async function main(): Promise<void> {
       rejectUnknown(flags, ['tenant', 'agent-name', 'agent-id', 'label', 'scope', 'expires-at']);
       const tenantId = required(flags, 'tenant');
       const label = required(flags, 'label');
-      const scopes = required(flags, 'scope')
-        .split(',')
-        .map((scope) => scope.trim())
-        .filter((scope) => scope.length > 0);
-      if (scopes.length === 0) throw new Error('--scope must name at least one action or wildcard');
+      const scopes = parseScopeFlag(flags);
       const agentName = flags.get('agent-name');
       const agentId = flags.get('agent-id');
       if ((agentName === undefined) === (agentId === undefined)) {
@@ -113,6 +135,74 @@ async function main(): Promise<void> {
           expiresAt: issued.credential.credential.expiresAt?.toISOString() ?? null,
           // Shown once; never stored in plaintext or logged by the API.
           token: issued.credential.token,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'role:create') {
+      rejectUnknown(flags, ['tenant', 'name', 'scope']);
+      const tenantId = required(flags, 'tenant');
+      const name = required(flags, 'name');
+      const scopes = parseScopeFlag(flags);
+      const result = await withTenant(pool, tenantId, async (uow) => {
+        const role = await createRole(uow, { name, scopes });
+        const authorizationEpoch = await getAuthorizationEpoch(uow);
+        return { role, authorizationEpoch };
+      });
+      console.log(
+        JSON.stringify({
+          tenantId,
+          roleId: result.role.id,
+          name: result.role.name,
+          scopes: result.role.scopes,
+          authorizationEpoch: result.authorizationEpoch,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'role:assign') {
+      rejectUnknown(flags, ['tenant', 'role', 'agent-id', 'user-id']);
+      const tenantId = required(flags, 'tenant');
+      const roleId = required(flags, 'role');
+      const agentId = flags.get('agent-id');
+      const userId = flags.get('user-id');
+      if ((agentId === undefined) === (userId === undefined)) {
+        throw new Error('provide exactly one of --agent-id or --user-id');
+      }
+      const result = await withTenant(pool, tenantId, async (uow) => {
+        const assignment =
+          agentId !== undefined
+            ? await assignRoleToAgent(uow, { agentId, roleId })
+            : await assignRoleToUser(uow, { userId: userId ?? '', roleId });
+        const authorizationEpoch = await getAuthorizationEpoch(uow);
+        return { assignment, authorizationEpoch };
+      });
+      console.log(
+        JSON.stringify({
+          tenantId,
+          roleId: result.assignment.roleId,
+          ...(agentId !== undefined ? { agentId } : { userId }),
+          assignedAt: result.assignment.assignedAt.toISOString(),
+          assignedBy: result.assignment.assignedBy,
+          authorizationEpoch: result.authorizationEpoch,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'user:create') {
+      rejectUnknown(flags, ['tenant', 'name']);
+      const tenantId = required(flags, 'tenant');
+      const name = required(flags, 'name');
+      const user = await withTenant(pool, tenantId, (uow) => createUser(uow, { name }));
+      console.log(
+        JSON.stringify({
+          tenantId,
+          userId: user.id,
+          name: user.name,
+          createdAt: user.createdAt.toISOString(),
         }),
       );
       return;

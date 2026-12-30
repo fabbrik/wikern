@@ -12,8 +12,8 @@
  * `auth` and `authorization` are enforced in the preHandler below: protected
  * routes resolve a bearer credential (or gated dev header fallback) through
  * `authorizeContractRequest`, which checks the declared authorization action
- * against the credential's scopes. Handlers read the resolved principal rather
- * than re-authenticating.
+ * against the resolved effective permission set. Handlers read the resolved
+ * principal rather than re-authenticating.
  */
 
 import type { TSchema } from '@sinclair/typebox';

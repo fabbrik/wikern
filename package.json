@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "license": "Apache-2.0",
-  "description": "A living wiki for any AI agent — persistent, source-backed knowledge",
+  "description": "A living wiki for any AI agent \u2014 persistent, source-backed knowledge",
   "packageManager": "pnpm@10.18.0",
   "engines": {
     "node": ">=24"
@@ -20,7 +20,10 @@
     "check:architecture": "node infrastructure/ci/check-architecture.ts",
     "test": "node --test --test-concurrency=1 \"tests/unit/*.test.ts\"",
     "test:integration": "node --test \"tests/integration/*.test.ts\"",
-    "verify": "pnpm run check:architecture && pnpm run typecheck && pnpm run test"
+    "verify": "pnpm run check:architecture && pnpm run typecheck && pnpm run test",
+    "identity:role:create": "node apps/worker/src/identity-cli.ts role:create",
+    "identity:role:assign": "node apps/worker/src/identity-cli.ts role:assign",
+    "identity:user:create": "node apps/worker/src/identity-cli.ts user:create"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

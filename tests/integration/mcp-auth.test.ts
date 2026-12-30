@@ -10,9 +10,12 @@ import pg from 'pg';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import {
+  assignRoleToAgent,
   createAgent,
+  createRole,
   issueCredential,
   revokeCredential,
+  setRoleScopes,
 } from '../../packages/identity/src/index.ts';
 import { withTenant } from '../../packages/shared/src/index.ts';
 
@@ -290,6 +293,57 @@ test('wildcard scopes allow the namespace and mid-session revocation stops later
     const denied = await callTool(client, 'list_pages', { limit: 5 });
     assert.equal(denied.isError, true);
     assert.equal(denied.text, 'unauthenticated: credential is invalid, expired, or revoked');
+  } finally {
+    await client.close();
+  }
+});
+
+test('MCP role scope changes apply on the next tool call without restart', async () => {
+  const credential = await issueFor('MCP Role Agent', 'mcp-role', ['wiki.*']);
+  const role = await withTenant(pool, TENANT, async (uow) => {
+    const created = await createRole(uow, { name: 'mcp-live-role', scopes: ['wiki.page.list'] });
+    await assignRoleToAgent(uow, { agentId: credential.agentId, roleId: created.id });
+    return created;
+  });
+  const client = new McpClient({ env: { WIKERN_AGENT_TOKEN: credential.token } });
+  try {
+    await client.initialize();
+
+    const listed = await callTool(client, 'list_pages', { limit: 5 });
+    assert.equal(listed.isError, false, listed.text);
+    const deniedQuery = await callTool(client, 'query_wiki', { query: 'anything', limit: 1 });
+    assert.equal(deniedQuery.isError, true);
+    assert.match(deniedQuery.text, /^forbidden:/);
+
+    await withTenant(pool, TENANT, (uow) =>
+      setRoleScopes(uow, role.id, ['wiki.page.list', 'wiki.query']),
+    );
+    const allowedQuery = await callTool(client, 'query_wiki', { query: 'anything', limit: 1 });
+    assert.equal(allowedQuery.isError, false, allowedQuery.text);
+
+    await withTenant(pool, TENANT, (uow) => setRoleScopes(uow, role.id, ['wiki.page.list']));
+    const deniedAgain = await callTool(client, 'query_wiki', { query: 'anything', limit: 1 });
+    assert.equal(deniedAgain.isError, true);
+    assert.match(deniedAgain.text, /^forbidden:/);
+  } finally {
+    await client.close();
+  }
+});
+
+test('MCP role grants are capped by the credential scopes', async () => {
+  const limited = await issueFor('MCP Limited Agent', 'mcp-limited', ['wiki.page.list']);
+  await withTenant(pool, TENANT, async (uow) => {
+    const role = await createRole(uow, { name: 'mcp-wildcard-role', scopes: ['wiki.*'] });
+    await assignRoleToAgent(uow, { agentId: limited.agentId, roleId: role.id });
+  });
+  const client = new McpClient({ env: { WIKERN_AGENT_TOKEN: limited.token } });
+  try {
+    await client.initialize();
+    const allowed = await callTool(client, 'list_pages', { limit: 5 });
+    assert.equal(allowed.isError, false, allowed.text);
+    const denied = await callTool(client, 'query_wiki', { query: 'anything', limit: 1 });
+    assert.equal(denied.isError, true);
+    assert.match(denied.text, /^forbidden:/);
   } finally {
     await client.close();
   }

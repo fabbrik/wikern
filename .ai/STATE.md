@@ -3,11 +3,11 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** `4e2c059 Authenticate MCP server with agent credentials and scopes` (STORY-0007; prior `9f94fc9` STORY-0006 scoped authorization, `3074d67` bearer auth, `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`). Pushed through `4e2c059`; CI for `9f94fc9` passed.
+- **Last pushed baseline:** `4e2c059 Authenticate MCP server with agent credentials and scopes` (STORY-0007; prior `9f94fc9` STORY-0006 scoped authorization, `3074d67` bearer auth, `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`). Pushed through `4e2c059`; CI for `9f94fc9` passed. Local planning draft `ade00e2` is not pushed.
 - **Framework installation:** completed and committed/pushed with setup (`813203a`).
-- **Latest slice (committed/pushed):** STORY-0007 Stage 3 MCP credential authentication and per-tool action scopes — optional `WIKERN_AGENT_TOKEN` config for role `mcp`, `apps/mcp/src/auth.ts` startup auth + per-call re-auth/scope check, gated dev `--tenant` only with `ALLOW_HEADER_TENANT=true`, new unit/integration coverage.
-- **Current stage (planning, not implemented):** ADR 0003 proposed (users, roles, effective permission sets, authorization epoch) and STORY-0008 drafted as blocked pending maintainer approval. No code/migration changed.
-- **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool scopes + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with per-action credential scope authorization + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass scopes locally; users/roles/ACLs future).
+- **Latest slice (local commit on `main`, not pushed):** STORY-0008 / ADR 0003 — migration `0015`, `@wikern/identity` users/roles/assignments/effective permissions/epoch + audit, HTTP/MCP authorization via effective permission sets, worker CLI `role:create`/`role:assign`/`user:create`, tests, docs.
+- **Current stage:** STORY-0008 implemented and validated; ADR 0003 accepted (maintainer approved via "proceed" with recommended defaults on 2026-12-29). Full user login/sessions and per-resource ACLs remain future work.
+- **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool effective-permission checks + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with effective-permission authorization (admin-provisioned users/roles/assignments, tenant authorization epoch) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass permissions locally; user login/sessions, role admin API/UI, per-resource ACLs, permission caches future).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -152,15 +152,29 @@
 - Proposed CLI additions: `identity:role:create`, `identity:role:assign`, `identity:user:create` (no login/sessions, no seeded roles, no per-resource ACLs, no `UnitOfWork` widening yet).
 - Open approval questions recorded in ADR 0003: agent semantics, user scope of first slice, built-in roles, epoch granularity, ACL deferral.
 
+## Decisions made (2026-12-29 STORY-0008 implementation)
+
+- Maintainer approved ADR 0003 via "proceed" with recommended defaults: agent with no role assignments uses credential scopes alone; agent with role assignments requires role-union ∩ credential scopes; user uses role union; admin-provisioned users without login/sessions; no seeded roles; one tenant `authorization_epoch`; action-level tenant permissions, per-resource ACLs deferred.
+- Migration `0015_roles_effective_permissions.sql` adds forced-RLS `app_user`, `role`, `role_scope`, `agent_role`, `user_role`, and `authorization_epoch` (one row per tenant), plus `agent` unique `(tenant_id, id)` for composite tenant FKs. Applied locally (15/15 migrations).
+- `@wikern/identity` now exposes role/user CRUD, role scope replacement, role assignment, authorization epoch read/bump, and `resolveEffectivePermissionSet`; shared validation/scope helpers moved to internal modules (`validation.ts`, `scopes.ts`, `authorization.ts`, `roles.ts`, `permissions.ts`). Permission mutations bump the epoch and audit in the same transaction; idempotent re-assignments and already-revoked revocations do not re-bump/audit; `createUser`/`createAgent` audit without an epoch bump because they grant no permissions.
+- Resolution verifies the agent/user exists in the caller's tenant and fails closed on lookup errors; HTTP/MCP resolve inside the existing auth transaction and re-resolve per MCP call/HTTP request with no cache. `authorizationEpoch` is returned on resolved sets and exposed on HTTP/MCP credential auth state. Errors keep `401 unauthenticated` / `403 forbidden` / MCP equivalents; dev fallback semantics and production refusal unchanged.
+- Worker CLI adds `identity:role:create`, `identity:role:assign` (exactly one of `--agent-id`/`--user-id`), and `identity:user:create`; root/worker scripts updated, existing `issue`/`revoke` unchanged.
+- Documentation updated honestly: README/PRD/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PROJECT_CONTEXT, ADR 0002/0003 + index, permission runbooks/index (still NOT reachable with partial-state notes), STORY-0008. User login/sessions, role admin API/UI, per-resource ACLs, role hierarchies, permission caching/projection fencing, and `UnitOfWork` widening remain planned.
+
+## Validation (STORY-0008)
+
+- `pnpm verify` passed: architecture check (25 migration tables tenant-scoped/forced RLS/policied), typecheck, **239 unit tests passed (0 failed)**.
+- Compose-network integration via `node:24-alpine` on `wikern_default`: `auth` + `roles` + `mcp-auth` + `api-contract` + `wiki-loop` + `mcp-official-client` + `tenant-isolation` + `health` + `rate-limit` — **80 passed, 0 failed**.
+- Full `pnpm test:integration` not run: `minio/mc` image unavailable and `local-environment` requires Docker CLI in test container.
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 through STORY-0007 and project rename are committed and pushed through `4e2c059`.
-- ADR 0003 / STORY-0008 are drafts awaiting maintainer approval (recommended defaults in ADR 0003); do not implement before approval.
-- User/session/role/effective permission-set/per-resource ACL models remain unimplemented; a `*` credential acts across its tenant, and the gated dev fallback (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypasses scopes locally. Preview must not be exposed publicly until full identity exists.
+- STORY-0001 through STORY-0007 and project rename are committed and pushed through `4e2c059`; ADR 0003 planning draft is local `ade00e2`; STORY-0008 implementation is locally committed on `main` and not pushed.
+- User login/sessions/password/OIDC, role hierarchies, role admin API/UI, per-resource ACLs/spaces/collections, permission caching/materialized projections/projection fencing, `UnitOfWork` permission widening, credential rotation/admin API, and removing the gated dev fallback remain unimplemented. Admin-provisioned user records exist only for the identity seam. The gated dev fallback (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypasses permission checks locally. Preview must not be exposed publicly until full identity exists.
 - `CONTROL_STATUS.audit` remains unenforced (audit calls are handler/domain conventions pending enforcement design).
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
-- Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
+- Existing product gaps remain as documented in README/docs/PRD (LLM synthesis, embeddings, UI, framework adapters, maintenance workflows).
 
 ## Blockers
 
@@ -168,4 +182,4 @@
 
 ## Next action
 
-Await maintainer approval of ADR 0003 (or answers to its five approval questions) before implementing STORY-0008. If deferred, alternatives are product roadmap stories (stale/conflict detection, maintenance workflows, connectors) or credential rotation/admin API. Keep API/MCP private until full identity lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+STORY-0008 is locally committed on `main`; do not push without explicit approval. Next choices are separate future stories: user login/sessions, per-resource ACLs, role admin API/UI, permission caching/projection fencing, credential rotation, or product roadmap work (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity lands.

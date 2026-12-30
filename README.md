@@ -24,14 +24,14 @@ Implemented today:
 - A framework-independent wiki loop in `@wikern/wiki`: `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery`. Raw sources are stored immutably with provenance to exact page versions; queries return version-pinned citations and persist a replayable retrieval receipt.
 - A stdio MCP server in `apps/mcp` exposing the loop as tools: `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, and `read_receipt`.
 - HTTP wiki loop and read/list endpoints in `apps/api` (see [HTTP API](#http-api)), using the same tenant-scoped loop, request validation, rate limits, idempotency contract, and error shape.
-- Agent bearer authentication and scoped authorization shared by the HTTP API and stdio MCP server (`@wikern/identity`): tenant-bound credentials stored only as SHA-256 digests, revocable via CLI, per-action credential scopes (`*`, namespace wildcards, or exact actions), and wiki writes attributed to the authenticated agent. MCP requires the same credential and scopes per tool call, re-authenticating each call so revocation takes effect on a running server.
+- Agent bearer authentication and effective-permission authorization shared by the HTTP API and stdio MCP server (`@wikern/identity`): tenant-bound credentials stored only as SHA-256 digests, revocable via CLI, per-action scopes (`*`, namespace wildcards, or exact actions), admin-provisioned tenant roles/users with scope grants and role assignments, and a per-tenant authorization epoch bumped with each permission change. Wiki writes are attributed to the authenticated agent. MCP requires the same credential and effective permission check per tool call, re-authenticating each call so revocation or role changes take effect on a running server.
 
 Important limits:
 
 - Default synthesis is deterministic and extractive, not LLM-generated. An LLM-backed `WikiSynthesizer` implementing the seam in `@wikern/agent-platform` can be supplied by a caller, but no provider is bundled.
 - Embeddings have a provider interface but no bundled provider, so `query_wiki` currently reports `mode: "lexical"`.
 - Framework integrations are not shipped as adapters. Any MCP-capable framework can launch the server and use the tools above.
-- Authentication and authorization are implemented for agents with tenant-bound bearer credentials and explicit credential scopes on both the HTTP API and stdio MCP server. Users, sessions, role hierarchies, per-resource ACLs, and effective permission sets are not yet modeled; a credential granted `*` can call every action in its tenant. The gated `ALLOW_HEADER_TENANT` fallback (`x-wikern-tenant-id` on HTTP, `--tenant <uuid>` on MCP) remains local dev/test only, bypasses credential scope checks, and is refused in production. Do not expose the preview publicly.
+- Users are admin-provisioned identity records only: there is no user login, session, password, OIDC, or self-service flow, so users cannot authenticate to the HTTP API or MCP yet. Roles and assignments are managed through the worker CLI only (no role admin API/UI), and no built-in roles are seeded. Authorization is action-level and tenant-wide: per-resource ACLs, classification filters, role hierarchy inheritance, permission caching/materialized projections, and widening `UnitOfWork` are not implemented. An agent credential with no role assignments and `*` scope can still call every action in its tenant; once assigned roles, its effective permission is the role union intersected with credential scopes. The gated `ALLOW_HEADER_TENANT` fallback (`x-wikern-tenant-id` on HTTP, `--tenant <uuid>` on MCP) remains local dev/test only, bypasses permission checks, and is refused in production. Do not expose the preview publicly.
 - The web package validates configuration; it is not yet a browser UI. Some packages remain placeholders.
 
 The next capabilities — LLM-backed synthesis, maintenance/suggestion workflows, stale/conflict detection, and connectors — are planned, not shipped.
@@ -46,7 +46,7 @@ pnpm identity:issue -- --tenant <tenant-uuid> --agent-name "mcp-agent" --label "
 WIKERN_AGENT_TOKEN=wikern_v1_... sh apps/mcp/with-env.sh
 ```
 
-The credential supplies the tenant, agent identity, and scopes; malformed, unknown, expired, or revoked tokens refuse startup. Each tool call maps to the same action as the HTTP API (`ingest_source` → `wiki.source.ingest`, `update_wiki` → `wiki.source.apply`, `query_wiki` → `wiki.query`, `save_discovery` → `wiki.discovery.save`, `read_page` → `wiki.page.read`, `read_version` → `wiki.version.read`, `list_pages` → `wiki.page.list`, `list_sources` → `wiki.source.list`, `read_receipt` → `wiki.receipt.read`), returns a `forbidden` tool error when the credential lacks the scope, and re-authenticates on every call so revocation or expiry stops an already-running server.
+The credential supplies the tenant, agent identity, and credential scopes; malformed, unknown, expired, or revoked tokens refuse startup. Each tool call maps to the same action as the HTTP API (`ingest_source` → `wiki.source.ingest`, `update_wiki` → `wiki.source.apply`, `query_wiki` → `wiki.query`, `save_discovery` → `wiki.discovery.save`, `read_page` → `wiki.page.read`, `read_version` → `wiki.version.read`, `list_pages` → `wiki.page.list`, `list_sources` → `wiki.source.list`, `read_receipt` → `wiki.receipt.read`), returns a `forbidden` tool error when the effective permission set does not allow the action, and re-authenticates and re-resolves permissions on every call so revocation, expiry, or role changes stop an already-running server.
 
 For local development/tests only, the gated `--tenant <uuid>` (and optional `--agent-id <uuid>`) stand-in remains available when `ALLOW_HEADER_TENANT=true`; production configuration refuses that flag. It cannot be combined with `WIKERN_AGENT_TOKEN`.
 
@@ -99,16 +99,20 @@ Read/list parity with the MCP read helpers:
 
 The four loop endpoints require an `Idempotency-Key` header; reads are naturally idempotent and do not. Every route validates input through the endpoint contract (also published at `GET /api/v1/openapi.json`). Replays return the original status/body; reuse with different content returns `409 idempotency_key_reuse`. Errors use `{ code, correlationId, retryable }`, with missing or other-tenant resources returning the same padded `404 not_found`.
 
-Non-public endpoints require `Authorization: Bearer <token>`, where the opaque token embeds its tenant id (`wikern_v1_<tenant-uuid>_<secret>`). Each protected endpoint contract declares an action (for example `wiki.page.read` or `organization.read`); the credential must carry a matching scope. Scopes support exact actions, namespace wildcards (`wiki.*`, `wiki.page.*`), and global `*`. Missing scopes return `403 forbidden` in the standard error shape; existing credentials without scopes fail closed. In local development, `ALLOW_HEADER_TENANT=true` keeps a gated header fallback (`x-wikern-tenant-id`) for clients/tests; production refuses that flag.
+Non-public endpoints require `Authorization: Bearer <token>`, where the opaque token embeds its tenant id (`wikern_v1_<tenant-uuid>_<secret>`). Each protected endpoint contract declares an action (for example `wiki.page.read` or `organization.read`) checked against the resolved effective permission set: an agent with no role assignments uses its credential scopes alone; an agent with role assignments requires both the union of role scopes and the credential scopes to allow the action; a user (identity seam only; no login yet) uses its role union. Scopes support exact actions, namespace wildcards (`wiki.*`, `wiki.page.*`), and global `*`; wildcard grants are evaluated at decision time rather than flattened. Missing or empty grants return `403 forbidden` in the standard error shape and fail closed. Role/credential changes apply on the next request with no cache; the tenant `authorization_epoch` advances in the same transaction as every permission mutation. In local development, `ALLOW_HEADER_TENANT=true` keeps a gated header fallback (`x-wikern-tenant-id`) for clients/tests; production refuses that flag.
 
-Issue and revoke credentials with worker-role environment variables (same environment as migrations) and a seeded organization/tenant:
+Provision credentials, roles, assignments, and users with worker-role environment variables (same environment as migrations) and a seeded organization/tenant:
 
 ```sh
 pnpm identity:issue -- --tenant <tenant-uuid> --agent-name "local-agent" --label "dev" --scope "wiki.*,organization.read"
+pnpm identity:role:create -- --tenant <tenant-uuid> --name "reader" --scope "wiki.page.read,wiki.page.list"
+pnpm identity:role:assign -- --tenant <tenant-uuid> --role <role-uuid> --agent-id <agent-uuid>
+pnpm identity:user:create -- --tenant <tenant-uuid> --name "Alice"
+pnpm identity:role:assign -- --tenant <tenant-uuid> --role <role-uuid> --user-id <user-uuid>
 pnpm identity:revoke -- --tenant <tenant-uuid> --credential <credential-uuid>
 ```
 
-`identity:issue` prints the token once; only its SHA-256 digest is stored and scopes are stored on the credential. Pass the token as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...` within its scopes, or as `WIKERN_AGENT_TOKEN` for the stdio MCP server.
+`identity:issue` prints the token once; only its SHA-256 digest is stored and scopes are stored on the credential. `role:create` requires at least one comma-separated scope; roles have no built-in seed, so operators create them explicitly. Assigning a role to an agent changes its effective permissions from credential-only to role-union ∩ credential-scopes; re-assigning an existing role is idempotent. `user:create` only creates a tenant identity record (login remains unimplemented). Pass the token as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...` within its effective permissions, or as `WIKERN_AGENT_TOKEN` for the stdio MCP server.
 
 ## Cross-framework example
 
@@ -149,6 +153,9 @@ The Compose stack supplies development configuration and runs dependency install
 | `pnpm --filter @wikern/examples demo` | Run the deterministic two-framework demo against a local stack |
 | `pnpm db:migrate` | Apply migrations using host environment configuration |
 | `pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes>` | Issue a scoped agent bearer credential (worker-role env); prints token once |
+| `pnpm identity:role:create -- --tenant <uuid> --name <name> --scope <scopes>` | Create a tenant role with comma-separated action grants |
+| `pnpm identity:role:assign -- --tenant <uuid> --role <role-uuid> --agent-id <uuid> \| --user-id <uuid>` | Assign a role to one agent or user (exactly one principal flag) |
+| `pnpm identity:user:create -- --tenant <uuid> --name <name>` | Create an admin-provisioned tenant user record (no login yet) |
 | `pnpm identity:revoke -- --tenant <uuid> --credential <uuid>` | Revoke an agent credential |
 | `pnpm dev:down` | Stop the local stack and preserve volumes |
 | `pnpm dev:clean` | Stop the stack and delete its data volumes |

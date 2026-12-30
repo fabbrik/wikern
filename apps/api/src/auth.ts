@@ -10,19 +10,22 @@
  * available only when `ALLOW_HEADER_TENANT=true`, which production refuses.
  *
  * Authorization: each protected endpoint contract declares an action; bearer
- * credentials must include a matching scope (`*`, exact action, or `prefix.*`).
- * Empty/legacy credentials fail closed. The gated development header fallback
- * bypasses scope checks locally because it is already a local stand-in refused
- * in production.
+ * credentials resolve an effective permission set (ADR 0003) inside the auth
+ * transaction. Agents without role assignments use credential scopes; agents
+ * with role assignments require both the role union and credential scopes.
+ * Empty/legacy grants and resolution failures fail closed. The gated
+ * development header fallback bypasses permission checks locally because it is
+ * already a local stand-in refused in production.
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withTenant, type PoolLike } from '@wikern/shared';
 import {
   InvalidCredentialError,
-  allowsAction,
   authenticateCredential,
   parseCredentialToken,
+  resolveEffectivePermissionSet,
+  type EffectivePermissionSet,
 } from '@wikern/identity';
 import { registerEnforcement } from './controls.ts';
 import type { AuthorizationRule } from './contract.ts';
@@ -48,7 +51,8 @@ export type RequestPrincipal =
       readonly actorType: 'agent';
       readonly actorId: string;
       readonly credentialId: string;
-      readonly scopes: readonly string[];
+      readonly authorizationEpoch: number;
+      readonly permissions: EffectivePermissionSet;
     }
   | {
       readonly authMode: 'header';
@@ -113,16 +117,24 @@ export async function resolvePrincipal(
     }
 
     try {
-      const authenticated = await withTenant(pool, parsed.tenantId, (uow) =>
-        authenticateCredential(uow, token),
-      );
+      const resolved = await withTenant(pool, parsed.tenantId, async (uow) => {
+        const authenticated = await authenticateCredential(uow, token);
+        const permissions = await resolveEffectivePermissionSet(uow, {
+          kind: 'agent',
+          agentId: authenticated.agentId,
+          credentialId: authenticated.credentialId,
+          credentialScopes: authenticated.scopes,
+        });
+        return { authenticated, permissions };
+      });
       return {
         authMode: 'credential',
-        tenantId: authenticated.tenantId,
+        tenantId: resolved.authenticated.tenantId,
         actorType: 'agent',
-        actorId: authenticated.agentId,
-        credentialId: authenticated.credentialId,
-        scopes: authenticated.scopes,
+        actorId: resolved.authenticated.agentId,
+        credentialId: resolved.authenticated.credentialId,
+        authorizationEpoch: resolved.permissions.authorizationEpoch,
+        permissions: resolved.permissions,
       };
     } catch (error) {
       if (error instanceof InvalidCredentialError) return replyUnauthenticated(request, reply);
@@ -156,7 +168,7 @@ export async function authorizeContractRequest(
   if (
     rule !== 'none' &&
     principal.authMode === 'credential' &&
-    !allowsAction(principal.scopes, rule.action)
+    !principal.permissions.allows(rule.action)
   ) {
     void reply.code(403).send({
       code: 'forbidden',

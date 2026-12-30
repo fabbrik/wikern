@@ -82,6 +82,9 @@ function stubPool(options: { scopes?: readonly string[]; revokedAt?: Date | null
       if (sql.includes('FROM agent_credential')) {
         return { rows: row === undefined ? [] : [row] };
       }
+      if (sql.includes('FROM agent WHERE id')) {
+        return { rows: row === undefined ? [] : [{ id: AGENT }] };
+      }
       return { rows: [] };
     },
   };
@@ -112,6 +115,7 @@ test('per-call authorizer re-authenticates and enforces scopes; revocation denie
   assert.equal(auth.agentId, AGENT);
   assert.equal(auth.credentialId, CREDENTIAL);
   assert.deepEqual(auth.scopes, ['wiki.page.read']);
+  assert.equal(auth.authorizationEpoch, 0);
 
   const authorize = createToolAuthorizer(pool, auth);
   await authorize('read_page');
@@ -157,6 +161,9 @@ test('per-call authorizer re-authenticates and enforces scopes; revocation denie
                 },
               ],
             };
+          }
+          if (sql.includes('FROM agent WHERE id')) {
+            return { rows: [{ id: AGENT }] };
           }
           return { rows: [] };
         },

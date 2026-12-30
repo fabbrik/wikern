@@ -9,13 +9,16 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { audit, newId, type UnitOfWork } from '@wikern/shared';
+import { bumpAuthorizationEpoch } from './authorization.ts';
+import { normalizeScopes } from './scopes.ts';
+import { UUID_RE, assertNonEmptyText, InvalidIdentityInputError } from './validation.ts';
+
+export { allowsAction } from './scopes.ts';
+export { InvalidIdentityInputError } from './validation.ts';
 
 export const CREDENTIAL_TOKEN_PREFIX = 'wikern_v1_';
 const CREDENTIAL_TOKEN_VERSION = 'v1';
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
-const SCOPE_RE = /^(?:\*|[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*(?:\.\*)?)$/;
-const MAX_SCOPES = 100;
 const MAX_LABEL_LENGTH = 200;
 const MAX_AGENT_NAME_LENGTH = 200;
 
@@ -25,15 +28,6 @@ export class InvalidCredentialError extends Error {
   constructor() {
     super('credential is invalid, expired, or revoked');
     this.name = 'InvalidCredentialError';
-  }
-}
-
-export class InvalidIdentityInputError extends Error {
-  readonly code = 'invalid_identity_input' as const;
-
-  constructor(message: string) {
-    super(message);
-    this.name = 'InvalidIdentityInputError';
   }
 }
 
@@ -104,48 +98,6 @@ export interface IssueCredentialInput {
 
 export interface AuthenticateOptions {
   readonly now?: Date;
-}
-
-function assertNonEmptyText(value: unknown, field: string, maxLength: number): string {
-  if (typeof value !== 'string') throw new InvalidIdentityInputError(`${field} must be a string`);
-  const trimmed = value.trim();
-  if (trimmed.length === 0) throw new InvalidIdentityInputError(`${field} must not be empty`);
-  if (value.length > maxLength) {
-    throw new InvalidIdentityInputError(`${field} exceeds ${maxLength} characters`);
-  }
-  return value;
-}
-
-/**
- * True when any granted scope permits the requested endpoint action.
- * Supports exact actions, global `*`, and namespace wildcards like `wiki.*`.
- */
-export function allowsAction(scopes: readonly string[], action: string): boolean {
-  return scopes.some(
-    (scope) =>
-      scope === '*' ||
-      scope === action ||
-      (scope.endsWith('.*') && action.startsWith(scope.slice(0, -1))),
-  );
-}
-
-function normalizeScopes(scopes: readonly string[]): string[] {
-  if (!Array.isArray(scopes) || scopes.length === 0) {
-    throw new InvalidIdentityInputError('scopes must be a non-empty array');
-  }
-  if (scopes.length > MAX_SCOPES) {
-    throw new InvalidIdentityInputError(`scopes exceeds ${MAX_SCOPES} entries`);
-  }
-  const normalized: string[] = [];
-  for (const scope of scopes) {
-    if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) {
-      throw new InvalidIdentityInputError(
-        'each scope must be "*" or dot-separated lowercase tokens with an optional trailing ".*"',
-      );
-    }
-    if (!normalized.includes(scope)) normalized.push(scope);
-  }
-  return normalized;
 }
 
 /** Hash the secret half of a credential token. Public only so tests can verify storage. */
@@ -297,6 +249,8 @@ export async function issueCredential(
   const row = result.rows[0];
   if (row === undefined) throw new Error('credential insert returned no row');
 
+  await bumpAuthorizationEpoch(uow);
+
   await audit(uow, {
     actorType: 'system',
     actorId: 'system',
@@ -403,6 +357,8 @@ export async function revokeCredential(
   };
   const row = updated.rows[0];
   if (row === undefined) throw new CredentialNotFoundError(credentialId);
+
+  await bumpAuthorizationEpoch(uow);
 
   await audit(uow, {
     actorType: 'system',

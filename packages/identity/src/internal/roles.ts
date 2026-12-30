@@ -1,0 +1,412 @@
+/**
+ * Users, roles, scope grants, and role assignments (ADR 0003).
+ *
+ * @wikern/identity is the sole writer of these tables (AD-9). Every mutation
+ * that can change an effective permission set bumps the tenant authorization
+ * epoch in the same transaction and writes an audit event. Role assignments
+ * are idempotent: re-assigning an existing role returns the existing row
+ * without another epoch bump or audit entry.
+ */
+
+import { audit, newId, type UnitOfWork } from '@wikern/shared';
+import { bumpAuthorizationEpoch } from './authorization.ts';
+import { AgentNotFoundError } from './credentials.ts';
+import { normalizeScopes } from './scopes.ts';
+import { assertNonEmptyText, assertUuid, MAX_NAME_LENGTH } from './validation.ts';
+
+export class RoleNotFoundError extends Error {
+  readonly code = 'role_not_found' as const;
+  readonly ref: string;
+
+  constructor(ref: string) {
+    super(`role not found: ${ref}`);
+    this.name = 'RoleNotFoundError';
+    this.ref = ref;
+  }
+}
+
+export class UserNotFoundError extends Error {
+  readonly code = 'user_not_found' as const;
+  readonly ref: string;
+
+  constructor(ref: string) {
+    super(`user not found: ${ref}`);
+    this.name = 'UserNotFoundError';
+    this.ref = ref;
+  }
+}
+
+export class RoleNameConflictError extends Error {
+  readonly code = 'role_name_conflict' as const;
+  readonly roleName: string;
+
+  constructor(roleName: string) {
+    super(`role name already exists: ${roleName}`);
+    this.name = 'RoleNameConflictError';
+    this.roleName = roleName;
+  }
+}
+
+export interface Role {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly name: string;
+  readonly scopes: readonly string[];
+  readonly createdAt: Date;
+}
+
+export interface AppUser {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly name: string;
+  readonly createdAt: Date;
+}
+
+export interface RoleAssignment {
+  readonly tenantId: string;
+  readonly roleId: string;
+  readonly principalId: string;
+  readonly principalType: 'agent' | 'user';
+  readonly assignedAt: Date;
+  readonly assignedBy: string;
+}
+
+interface RoleRow {
+  id: string;
+  tenant_id: string;
+  name: string;
+  created_at: Date;
+}
+
+interface UserRow {
+  id: string;
+  tenant_id: string;
+  name: string;
+  created_at: Date;
+}
+
+interface ScopeRow {
+  role_id: string;
+  scope: string;
+}
+
+interface AssignmentRow {
+  assigned_at: Date;
+  assigned_by: string;
+}
+
+function toRole(row: RoleRow, scopes: readonly string[]): Role {
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    name: row.name,
+    scopes,
+    createdAt: row.created_at,
+  };
+}
+
+function toUser(row: UserRow): AppUser {
+  return { id: row.id, tenantId: row.tenant_id, name: row.name, createdAt: row.created_at };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === '23505'
+  );
+}
+
+const INSERT_ROLE_SQL = `
+  INSERT INTO role (id, tenant_id, name)
+  VALUES ($1, $2, $3)
+  RETURNING id, tenant_id, name, created_at;
+`;
+
+const INSERT_ROLE_SCOPE_SQL = `
+  INSERT INTO role_scope (tenant_id, role_id, scope)
+  VALUES ($1, $2, $3);
+`;
+
+export interface CreateRoleInput {
+  readonly name: string;
+  readonly scopes?: readonly string[];
+}
+
+/**
+ * Create a tenant role and its scope grants. Empty scope lists are allowed by
+ * the identity seam but fail closed during authorization; the CLI requires at
+ * least one grant.
+ */
+export async function createRole(uow: UnitOfWork, input: CreateRoleInput): Promise<Role> {
+  const name = assertNonEmptyText(input.name, 'name', MAX_NAME_LENGTH);
+  const scopes = normalizeScopes(input.scopes ?? [], { allowEmpty: true });
+  const id = newId();
+
+  let result: { rows: RoleRow[] };
+  try {
+    result = (await uow.client.query(INSERT_ROLE_SQL, [id, uow.tenantId, name])) as {
+      rows: RoleRow[];
+    };
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new RoleNameConflictError(name);
+    throw error;
+  }
+  const row = result.rows[0];
+  if (row === undefined) throw new Error('role insert returned no row');
+
+  for (const scope of scopes) {
+    await uow.client.query(INSERT_ROLE_SCOPE_SQL, [uow.tenantId, id, scope]);
+  }
+
+  await bumpAuthorizationEpoch(uow);
+  await audit(uow, {
+    actorType: 'system',
+    actorId: 'system',
+    action: 'role.created',
+    resourceType: 'role',
+    resourceId: id,
+    changedFields: ['name', 'scopes'],
+  });
+
+  return toRole(row, scopes);
+}
+
+const SELECT_ROLES_SQL = `
+  SELECT id, tenant_id, name, created_at
+  FROM role
+  ORDER BY created_at, id;
+`;
+
+const SELECT_ALL_ROLE_SCOPES_SQL = `
+  SELECT role_id, scope
+  FROM role_scope
+  ORDER BY role_id, scope;
+`;
+
+export async function listRoles(uow: UnitOfWork): Promise<Role[]> {
+  const roles = (await uow.client.query(SELECT_ROLES_SQL)) as { rows: RoleRow[] };
+  const scopeRows = (await uow.client.query(SELECT_ALL_ROLE_SCOPES_SQL)) as { rows: ScopeRow[] };
+  const scopesByRole = new Map<string, string[]>();
+  for (const row of scopeRows.rows) {
+    const list = scopesByRole.get(row.role_id) ?? [];
+    list.push(row.scope);
+    scopesByRole.set(row.role_id, list);
+  }
+  return roles.rows.map((row) => toRole(row, scopesByRole.get(row.id) ?? []));
+}
+
+const SELECT_ROLE_FOR_UPDATE_SQL = `
+  SELECT id FROM role WHERE id = $1 FOR UPDATE;
+`;
+
+const DELETE_ROLE_SCOPES_SQL = `
+  DELETE FROM role_scope WHERE tenant_id = $1 AND role_id = $2;
+`;
+
+/** Replace a role's scope grants atomically and bump the authorization epoch. */
+export async function setRoleScopes(
+  uow: UnitOfWork,
+  roleId: string,
+  scopes: readonly string[],
+): Promise<void> {
+  assertUuid(roleId, 'roleId');
+  const normalized = normalizeScopes(scopes, { allowEmpty: true });
+
+  const found = (await uow.client.query(SELECT_ROLE_FOR_UPDATE_SQL, [roleId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (found.rows[0] === undefined) throw new RoleNotFoundError(roleId);
+
+  await uow.client.query(DELETE_ROLE_SCOPES_SQL, [uow.tenantId, roleId]);
+  for (const scope of normalized) {
+    await uow.client.query(INSERT_ROLE_SCOPE_SQL, [uow.tenantId, roleId, scope]);
+  }
+
+  await bumpAuthorizationEpoch(uow);
+  await audit(uow, {
+    actorType: 'system',
+    actorId: 'system',
+    action: 'role.scopes_updated',
+    resourceType: 'role',
+    resourceId: roleId,
+    changedFields: ['scopes'],
+  });
+}
+
+const INSERT_USER_SQL = `
+  INSERT INTO app_user (id, tenant_id, name)
+  VALUES ($1, $2, $3)
+  RETURNING id, tenant_id, name, created_at;
+`;
+
+export async function createUser(
+  uow: UnitOfWork,
+  input: { readonly name: string },
+): Promise<AppUser> {
+  const name = assertNonEmptyText(input.name, 'name', MAX_NAME_LENGTH);
+  const id = newId();
+  const result = (await uow.client.query(INSERT_USER_SQL, [id, uow.tenantId, name])) as {
+    rows: UserRow[];
+  };
+  const row = result.rows[0];
+  if (row === undefined) throw new Error('user insert returned no row');
+
+  await audit(uow, {
+    actorType: 'system',
+    actorId: 'system',
+    action: 'user.created',
+    resourceType: 'app_user',
+    resourceId: id,
+    changedFields: ['name'],
+  });
+
+  return toUser(row);
+}
+
+const SELECT_USERS_SQL = `
+  SELECT id, tenant_id, name, created_at
+  FROM app_user
+  ORDER BY created_at, id;
+`;
+
+export async function listUsers(uow: UnitOfWork): Promise<AppUser[]> {
+  const result = (await uow.client.query(SELECT_USERS_SQL)) as { rows: UserRow[] };
+  return result.rows.map(toUser);
+}
+
+const SELECT_AGENT_SQL = `SELECT id FROM agent WHERE id = $1;`;
+const SELECT_USER_SQL = `SELECT id FROM app_user WHERE id = $1;`;
+
+async function assertRoleExists(uow: UnitOfWork, roleId: string): Promise<void> {
+  const result = (await uow.client.query(SELECT_ROLE_FOR_UPDATE_SQL, [roleId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (result.rows[0] === undefined) throw new RoleNotFoundError(roleId);
+}
+
+const INSERT_AGENT_ROLE_SQL = `
+  INSERT INTO agent_role (tenant_id, agent_id, role_id, assigned_by)
+  VALUES ($1, $2, $3, 'system')
+  ON CONFLICT (tenant_id, agent_id, role_id) DO NOTHING
+  RETURNING assigned_at, assigned_by;
+`;
+
+const SELECT_AGENT_ROLE_SQL = `
+  SELECT assigned_at, assigned_by
+  FROM agent_role
+  WHERE tenant_id = $1 AND agent_id = $2 AND role_id = $3;
+`;
+
+export async function assignRoleToAgent(
+  uow: UnitOfWork,
+  input: { readonly agentId: string; readonly roleId: string },
+): Promise<RoleAssignment> {
+  const agentId = assertUuid(input.agentId, 'agentId');
+  const roleId = assertUuid(input.roleId, 'roleId');
+
+  const agent = (await uow.client.query(SELECT_AGENT_SQL, [agentId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (agent.rows[0] === undefined) throw new AgentNotFoundError(agentId);
+  await assertRoleExists(uow, roleId);
+
+  const inserted = (await uow.client.query(INSERT_AGENT_ROLE_SQL, [
+    uow.tenantId,
+    agentId,
+    roleId,
+  ])) as { rows: AssignmentRow[] };
+  let row = inserted.rows[0];
+
+  if (row === undefined) {
+    const existing = (await uow.client.query(SELECT_AGENT_ROLE_SQL, [
+      uow.tenantId,
+      agentId,
+      roleId,
+    ])) as { rows: AssignmentRow[] };
+    row = existing.rows[0];
+    if (row === undefined) throw new Error('agent role assignment missing after conflict');
+  } else {
+    await bumpAuthorizationEpoch(uow);
+    await audit(uow, {
+      actorType: 'system',
+      actorId: 'system',
+      action: 'agent_role.assigned',
+      resourceType: 'agent_role',
+      resourceId: `${agentId}:${roleId}`,
+      changedFields: ['agent_id', 'role_id', 'assigned_by'],
+    });
+  }
+
+  return {
+    tenantId: uow.tenantId,
+    roleId,
+    principalId: agentId,
+    principalType: 'agent',
+    assignedAt: row.assigned_at,
+    assignedBy: row.assigned_by,
+  };
+}
+
+const INSERT_USER_ROLE_SQL = `
+  INSERT INTO user_role (tenant_id, user_id, role_id, assigned_by)
+  VALUES ($1, $2, $3, 'system')
+  ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING
+  RETURNING assigned_at, assigned_by;
+`;
+
+const SELECT_USER_ROLE_SQL = `
+  SELECT assigned_at, assigned_by
+  FROM user_role
+  WHERE tenant_id = $1 AND user_id = $2 AND role_id = $3;
+`;
+
+export async function assignRoleToUser(
+  uow: UnitOfWork,
+  input: { readonly userId: string; readonly roleId: string },
+): Promise<RoleAssignment> {
+  const userId = assertUuid(input.userId, 'userId');
+  const roleId = assertUuid(input.roleId, 'roleId');
+
+  const user = (await uow.client.query(SELECT_USER_SQL, [userId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (user.rows[0] === undefined) throw new UserNotFoundError(userId);
+  await assertRoleExists(uow, roleId);
+
+  const inserted = (await uow.client.query(INSERT_USER_ROLE_SQL, [
+    uow.tenantId,
+    userId,
+    roleId,
+  ])) as { rows: AssignmentRow[] };
+  let row = inserted.rows[0];
+
+  if (row === undefined) {
+    const existing = (await uow.client.query(SELECT_USER_ROLE_SQL, [
+      uow.tenantId,
+      userId,
+      roleId,
+    ])) as { rows: AssignmentRow[] };
+    row = existing.rows[0];
+    if (row === undefined) throw new Error('user role assignment missing after conflict');
+  } else {
+    await bumpAuthorizationEpoch(uow);
+    await audit(uow, {
+      actorType: 'system',
+      actorId: 'system',
+      action: 'user_role.assigned',
+      resourceType: 'user_role',
+      resourceId: `${userId}:${roleId}`,
+      changedFields: ['user_id', 'role_id', 'assigned_by'],
+    });
+  }
+
+  return {
+    tenantId: uow.tenantId,
+    roleId,
+    principalId: userId,
+    principalType: 'user',
+    assignedAt: row.assigned_at,
+    assignedBy: row.assigned_by,
+  };
+}

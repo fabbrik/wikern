@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node src/main.ts",
     "identity:issue": "node src/identity-cli.ts issue",
-    "identity:revoke": "node src/identity-cli.ts revoke"
+    "identity:revoke": "node src/identity-cli.ts revoke",
+    "identity:role:create": "node src/identity-cli.ts role:create",
+    "identity:role:assign": "node src/identity-cli.ts role:assign",
+    "identity:user:create": "node src/identity-cli.ts user:create"
   },
   "dependencies": {
     "@wikern/audit": "workspace:*",

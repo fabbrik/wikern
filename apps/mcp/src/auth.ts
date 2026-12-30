@@ -22,6 +22,8 @@ import {
   allowsAction,
   authenticateCredential,
   parseCredentialToken,
+  resolveEffectivePermissionSet,
+  type EffectivePermissionSet,
 } from '@wikern/identity';
 import type { WikiOperations } from './tools.ts';
 
@@ -58,6 +60,7 @@ export type CredentialMcpAuth = {
   readonly agentId: string;
   readonly credentialId: string;
   readonly scopes: readonly string[];
+  readonly authorizationEpoch: number;
 };
 
 export type DevHeaderMcpAuth = {
@@ -124,16 +127,24 @@ export async function resolveMcpAuth(input: ResolveMcpAuthInput): Promise<McpAut
       throw new McpAuthStartupError('WIKERN_AGENT_TOKEN is malformed; refusing to start');
     }
     try {
-      const authenticated = await withTenant(pool, parsed.tenantId, (uow) =>
-        authenticateCredential(uow, agentToken),
-      );
+      const resolved = await withTenant(pool, parsed.tenantId, async (uow) => {
+        const authenticated = await authenticateCredential(uow, agentToken);
+        const permissions = await resolveEffectivePermissionSet(uow, {
+          kind: 'agent',
+          agentId: authenticated.agentId,
+          credentialId: authenticated.credentialId,
+          credentialScopes: authenticated.scopes,
+        });
+        return { authenticated, permissions };
+      });
       return {
         mode: 'credential',
         token: agentToken,
-        tenantId: authenticated.tenantId,
-        agentId: authenticated.agentId,
-        credentialId: authenticated.credentialId,
-        scopes: authenticated.scopes,
+        tenantId: resolved.authenticated.tenantId,
+        agentId: resolved.authenticated.agentId,
+        credentialId: resolved.authenticated.credentialId,
+        scopes: resolved.authenticated.scopes,
+        authorizationEpoch: resolved.permissions.authorizationEpoch,
       };
     } catch (error) {
       if (error instanceof InvalidCredentialError) {
@@ -173,17 +184,22 @@ export function createToolAuthorizer(pool: PoolLike, auth: McpAuth): ToolAuthori
     // the HTTP API's header fallback in local development/test.
     if (auth.mode !== 'credential') return;
 
-    let scopes: readonly string[];
+    let permissions: EffectivePermissionSet;
     try {
-      const authenticated = await withTenant(pool, auth.tenantId, (uow) =>
-        authenticateCredential(uow, auth.token),
-      );
-      scopes = authenticated.scopes;
+      permissions = await withTenant(pool, auth.tenantId, async (uow) => {
+        const authenticated = await authenticateCredential(uow, auth.token);
+        return resolveEffectivePermissionSet(uow, {
+          kind: 'agent',
+          agentId: authenticated.agentId,
+          credentialId: authenticated.credentialId,
+          credentialScopes: authenticated.scopes,
+        });
+      });
     } catch (error) {
       if (error instanceof InvalidCredentialError) throw new ToolUnauthenticatedError();
       throw error;
     }
-    if (!allowsAction(scopes, action)) throw new ToolForbiddenError(action);
+    if (!permissions.allows(action)) throw new ToolForbiddenError(action);
   };
 }
 
