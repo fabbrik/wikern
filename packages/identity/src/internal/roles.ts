@@ -58,6 +58,24 @@ export class UserEmailConflictError extends Error {
   }
 }
 
+export class RoleInUseError extends Error {
+  readonly code = 'role_in_use' as const;
+  readonly ref: string;
+  readonly agentAssignments: number;
+  readonly userAssignments: number;
+
+  constructor(ref: string, agentAssignments: number, userAssignments: number) {
+    super(
+      `role is still assigned and cannot be deleted: ${ref} ` +
+        `(agent assignments: ${agentAssignments}, user assignments: ${userAssignments})`,
+    );
+    this.name = 'RoleInUseError';
+    this.ref = ref;
+    this.agentAssignments = agentAssignments;
+    this.userAssignments = userAssignments;
+  }
+}
+
 export interface Role {
   readonly id: string;
   readonly tenantId: string;
@@ -257,6 +275,69 @@ export async function setRoleScopes(
   });
 
   return normalized;
+}
+
+const SELECT_ROLE_FOR_UPDATE_TENANT_SQL = `
+  SELECT id
+  FROM role
+  WHERE id = $1 AND tenant_id = $2
+  FOR UPDATE;
+`;
+
+const COUNT_ROLE_ASSIGNMENTS_SQL = `
+  SELECT
+    (SELECT count(*)::int FROM agent_role WHERE tenant_id = $1 AND role_id = $2) AS agent_assignments,
+    (SELECT count(*)::int FROM user_role WHERE tenant_id = $1 AND role_id = $2) AS user_assignments;
+`;
+
+const DELETE_ROLE_SQL = `
+  DELETE FROM role
+  WHERE tenant_id = $1 AND id = $2
+  RETURNING id;
+`;
+
+/**
+ * Delete an unassigned role in the caller's tenant. Deleting an absent or
+ * cross-tenant role is idempotent and returns false without bumping the epoch
+ * or writing audit. A role with any agent/user assignment is refused with
+ * {@link RoleInUseError}; operators must unassign it explicitly first so
+ * deletion never silently changes principals' effective permissions.
+ */
+export async function deleteRole(uow: UnitOfWork, roleId: string): Promise<boolean> {
+  assertUuid(roleId, 'roleId');
+
+  const found = (await uow.client.query(SELECT_ROLE_FOR_UPDATE_TENANT_SQL, [
+    roleId,
+    uow.tenantId,
+  ])) as { rows: Array<{ id: string }> };
+  if (found.rows[0] === undefined) return false;
+
+  const counts = (await uow.client.query(COUNT_ROLE_ASSIGNMENTS_SQL, [
+    uow.tenantId,
+    roleId,
+  ])) as { rows: Array<{ agent_assignments: number; user_assignments: number }> };
+  const agentAssignments = Number(counts.rows[0]?.agent_assignments ?? 0);
+  const userAssignments = Number(counts.rows[0]?.user_assignments ?? 0);
+  if (agentAssignments > 0 || userAssignments > 0) {
+    throw new RoleInUseError(roleId, agentAssignments, userAssignments);
+  }
+
+  await uow.client.query(DELETE_ROLE_SCOPES_SQL, [uow.tenantId, roleId]);
+  const deleted = (await uow.client.query(DELETE_ROLE_SQL, [uow.tenantId, roleId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (deleted.rows[0] === undefined) throw new Error('role delete returned no row');
+
+  await bumpAuthorizationEpoch(uow);
+  await audit(uow, {
+    actorType: 'system',
+    actorId: 'system',
+    action: 'role.deleted',
+    resourceType: 'role',
+    resourceId: roleId,
+    changedFields: ['name', 'scopes'],
+  });
+  return true;
 }
 
 const INSERT_USER_SQL = `

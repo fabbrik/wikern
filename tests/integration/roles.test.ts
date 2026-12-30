@@ -19,6 +19,7 @@ import { MemoryRateLimitStore, setRateLimitStore } from '../../apps/api/src/rate
 import {
   InvalidIdentityInputError,
   InvalidCredentialError,
+  RoleInUseError,
   RoleNameConflictError,
   authenticateCredential,
   RoleNotFoundError,
@@ -29,6 +30,7 @@ import {
   createRole,
   createUser,
   createUserSession,
+  deleteRole,
   getAuthorizationEpoch,
   issueCredential,
   listRoleAssignments,
@@ -928,5 +930,164 @@ test('role assignment listing exposes agent and user grants and is tenant-isolat
         assignment['principalType'] === 'agent' &&
         assignment['principalId'] === setup.agent.id,
     ),
+  );
+});
+
+test('role deletion refuses assigned roles and deletes unassigned roles idempotently via CLI', async () => {
+  const suffix = Date.now();
+  const setup = await withTenant(pool, TENANT_A, async (uow) => {
+    const assignedRole = await createRole(uow, {
+      name: `delete-assigned-${suffix}`,
+      scopes: ['wiki.page.list'],
+    });
+    const unassignedRole = await createRole(uow, {
+      name: `delete-unassigned-${suffix}`,
+      scopes: ['wiki.page.read'],
+    });
+    const agent = await createAgent(uow, { name: `Delete Role Agent ${suffix}` });
+    const user = await createUser(uow, { name: `Delete Role User ${suffix}` });
+    await assignRoleToAgent(uow, { agentId: agent.id, roleId: assignedRole.id });
+    await assignRoleToUser(uow, { userId: user.id, roleId: assignedRole.id });
+    return {
+      assignedRole,
+      unassignedRole,
+      agent,
+      user,
+      epoch: await getAuthorizationEpoch(uow),
+    };
+  });
+
+  await assert.rejects(
+    () => withTenant(pool, TENANT_A, (uow) => deleteRole(uow, setup.assignedRole.id)),
+    (error: unknown) => {
+      assert.ok(error instanceof RoleInUseError);
+      assert.equal(error.agentAssignments, 1);
+      assert.equal(error.userAssignments, 1);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => withTenant(pool, TENANT_A, (uow) => deleteRole(uow, 'not-a-uuid')),
+    InvalidIdentityInputError,
+  );
+
+  const afterRefusal = await withTenant(pool, TENANT_A, async (uow) => ({
+    roles: await listRoles(uow),
+    assignments: await listRoleAssignments(uow),
+    epoch: await getAuthorizationEpoch(uow),
+  }));
+  assert.ok(afterRefusal.roles.some((role) => role.id === setup.assignedRole.id));
+  assert.ok(
+    afterRefusal.assignments.some(
+      (assignment) => assignment.roleId === setup.assignedRole.id,
+    ),
+  );
+  assert.equal(afterRefusal.epoch, setup.epoch);
+
+  const crossTenant = await withTenant(pool, TENANT_B, async (uow) => {
+    const epochBefore = await getAuthorizationEpoch(uow);
+    const deleted = await deleteRole(uow, setup.assignedRole.id);
+    return { deleted, epochAfter: await getAuthorizationEpoch(uow), epochBefore };
+  });
+  assert.equal(crossTenant.deleted, false);
+  assert.equal(crossTenant.epochAfter, crossTenant.epochBefore);
+  await assert.rejects(
+    () =>
+      runCli([
+        'role:delete',
+        '--tenant',
+        TENANT_A,
+        '--role',
+        setup.assignedRole.id,
+      ]),
+    /still assigned and cannot be deleted/,
+  );
+  assert.equal(
+    await withTenant(pool, TENANT_A, (uow) => getAuthorizationEpoch(uow)),
+    setup.epoch,
+  );
+
+  const deleted = await runCli([
+    'role:delete',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    setup.unassignedRole.id,
+  ]);
+  assert.equal(deleted['tenantId'], TENANT_A);
+  assert.equal(deleted['roleId'], setup.unassignedRole.id);
+  assert.equal(deleted['deleted'], true);
+  assert.equal(deleted['authorizationEpoch'], setup.epoch + 1);
+
+  const deletedAgain = await runCli([
+    'role:delete',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    setup.unassignedRole.id,
+  ]);
+  assert.equal(deletedAgain['deleted'], false);
+  assert.equal(deletedAgain['authorizationEpoch'], deleted['authorizationEpoch']);
+
+  const remainingRoles = await withTenant(pool, TENANT_A, (uow) => listRoles(uow));
+  assert.equal(remainingRoles.some((role) => role.id === setup.unassignedRole.id), false);
+  const roleDeleteAudit = await worker.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM outbox
+     WHERE tenant_id = $1
+       AND kind = 'audit'
+       AND payload->>'action' = 'role.deleted'
+       AND payload->>'resourceId' = $2;`,
+    [TENANT_A, setup.unassignedRole.id],
+  );
+  assert.equal(roleDeleteAudit.rows[0]?.count, 1);
+
+  // Reusing the deleted role's name is allowed.
+  const recreated = await runCli([
+    'role:create',
+    '--tenant',
+    TENANT_A,
+    '--name',
+    setup.unassignedRole.name,
+    '--scope',
+    'wiki.page.read',
+  ]);
+  assert.notEqual(recreated['roleId'], setup.unassignedRole.id);
+
+  // Unassign both principals, then delete the formerly assigned role.
+  await runCli([
+    'role:unassign',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    setup.assignedRole.id,
+    '--agent-id',
+    setup.agent.id,
+  ]);
+  await runCli([
+    'role:unassign',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    setup.assignedRole.id,
+    '--user-id',
+    setup.user.id,
+  ]);
+  const deletedAssigned = await runCli([
+    'role:delete',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    setup.assignedRole.id,
+  ]);
+  assert.equal(deletedAssigned['deleted'], true);
+  const finalState = await withTenant(pool, TENANT_A, async (uow) => ({
+    roles: await listRoles(uow),
+    assignments: await listRoleAssignments(uow),
+  }));
+  assert.equal(finalState.roles.some((role) => role.id === setup.assignedRole.id), false);
+  assert.equal(
+    finalState.assignments.some((assignment) => assignment.roleId === setup.assignedRole.id),
+    false,
   );
 });

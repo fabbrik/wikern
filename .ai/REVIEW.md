@@ -152,6 +152,18 @@
 - **Follow-ups:** Commit locally; do not push without approval.
 
 
+## 2026-12-30 — STORY-0014 role deletion CLI
+
+- **Scope:** `packages/identity/src/internal/roles.ts` (`deleteRole`, `RoleInUseError`), `packages/identity/src/index.ts`, `apps/worker/src/identity-cli.ts` (`role:delete`), root/worker scripts, `tests/integration/roles.test.ts`, README/docs/story/state/metrics.
+- **Reviewer:** Same-session review against ADR 0003 and story acceptance criteria; independent model review not used.
+- **Acceptance check:** Deletion locks tenant role row, returns false without mutation/epoch/audit for absent/cross-tenant roles, refuses assigned roles with agent/user counts before touching scopes, deletes unassigned role/scopes with one epoch bump + `role.deleted` audit; CLI emits `{tenantId, roleId, deleted, authorizationEpoch}` and exits non-zero with counts message when refused; tests cover direct/CLI refusal, invalid UUID, cross-tenant non-mutation, idempotent delete + audit-once, name reuse, and unassign-then-delete; no schema/dependency/env/edge/HTTP/MCP change.
+- **Findings:** No blocking or high-severity defects found.
+  - Behavior note: an earlier draft placeholder in tests was replaced with real cross-tenant direct deletion coverage; test suite `roles` 7/7 and expanded 9-suite 76/76 passed.
+  - Security note: refusing assigned roles prevents implicit effective-permission widening for agents whose last role would otherwise disappear; explicit unassignment retains existing documented ADR 0003 semantics.
+  - Low risk: concurrent assign/delete races are serialized via role-row `FOR UPDATE`.
+- **Validation evidence:** `pnpm verify` passed (architecture check, typecheck, 247 unit tests, 0 failures); Compose-network `roles` 7/7 and expanded 9-suite 76/76 passed; full `pnpm test:integration` not run (existing `minio/mc` and Docker-CLI-in-container limitations).
+- **Follow-ups:** Committed locally; do not push without approval.
+
 ## 2026-12-30 — STORY-0013 credential rotation CLI
 
 - **Scope:** `packages/identity/src/internal/credentials.ts` (`rotateCredential`, `CredentialNotActiveError`, types), `packages/identity/src/index.ts`, `apps/worker/src/identity-cli.ts` (`credential:rotate`), root/worker scripts, `tests/integration/auth.test.ts`, README/docs/story/state/metrics.

@@ -14,6 +14,7 @@
  *   pnpm identity:role:set-scopes -- --tenant <uuid> --role <role-id> --scope <scopes>
  *   pnpm identity:role:unassign -- --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>
  *   pnpm identity:role:list -- --tenant <uuid>
+ *   pnpm identity:role:delete -- --tenant <uuid> --role <role-id>
  *   pnpm identity:role:assignment:list -- --tenant <uuid>
  *   pnpm identity:user:create -- --tenant <uuid> --name <name> [--email <address> --password-stdin]
  *   pnpm identity:user:set-password -- --tenant <uuid> --user-id <uuid> --password-stdin
@@ -44,6 +45,7 @@ import {
   createAgent,
   createRole,
   createUser,
+  deleteRole,
   getAuthorizationEpoch,
   issueCredential,
   listAgents,
@@ -132,6 +134,7 @@ const COMMANDS = new Set([
   'role:set-scopes',
   'role:unassign',
   'role:list',
+  'role:delete',
   'role:assignment:list',
   'user:create',
   'user:set-password',
@@ -144,7 +147,7 @@ async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (command === undefined || !COMMANDS.has(command)) {
     throw new Error(
-      'command must be one of "issue", "revoke", "credential:rotate", "agent:list", "credential:list", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "role:assignment:list", "user:create", "user:set-password", "user:list", "user:session:list", or "user:session:revoke"',
+      'command must be one of "issue", "revoke", "credential:rotate", "agent:list", "credential:list", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "role:delete", "role:assignment:list", "user:create", "user:set-password", "user:list", "user:session:list", or "user:session:revoke"',
     );
   }
   const flags = parseFlags(rest);
@@ -362,6 +365,26 @@ async function main(): Promise<void> {
             scopes: role.scopes,
             createdAt: role.createdAt.toISOString(),
           })),
+        }),
+      );
+      return;
+    }
+
+    if (command === 'role:delete') {
+      rejectUnknown(flags, ['tenant', 'role']);
+      const tenantId = required(flags, 'tenant');
+      const roleId = required(flags, 'role');
+      const result = await withTenant(pool, tenantId, async (uow) => {
+        const deleted = await deleteRole(uow, roleId);
+        const authorizationEpoch = await getAuthorizationEpoch(uow);
+        return { deleted, authorizationEpoch };
+      });
+      console.log(
+        JSON.stringify({
+          tenantId,
+          roleId,
+          deleted: result.deleted,
+          authorizationEpoch: result.authorizationEpoch,
         }),
       );
       return;
