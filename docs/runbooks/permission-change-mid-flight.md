@@ -5,12 +5,13 @@
 Access is revoked while a retrieval or package assembly is already in progress. Called out separately
 in §9.8 because it is the case a naive permission check misses entirely.
 
-**Current partial state (ADR 0003/STORY-0008):** credential revocation and role/scope/assignment
-changes apply on the next HTTP request or MCP tool call because surfaces resolve effective
-permissions per call without caching, and a tenant `authorization_epoch` is bumped transactionally
-with permission mutations. There are no materialized/versioned projections, no package delivery
-re-check, and no 60-second measurement/alerting, so mid-flight revocation is not yet enforced
-end-to-end.
+**Current partial state (ADR 0003/STORY-0008, ADR 0004/STORY-0009):** credential revocation,
+user-session logout/expiry/password-change revocation, and role/scope/assignment changes apply on
+the next HTTP request or MCP tool call because surfaces resolve effective permissions per call
+without caching, and a tenant `authorization_epoch` is bumped transactionally with permission
+mutations (session creation/revocation does not bump it). There are no materialized/versioned
+projections, no package delivery re-check, and no 60-second measurement/alerting, so mid-flight
+revocation is not yet enforced end-to-end.
 
 ## Expected behaviour when built
 

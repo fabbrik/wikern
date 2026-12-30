@@ -23,7 +23,8 @@
     "verify": "pnpm run check:architecture && pnpm run typecheck && pnpm run test",
     "identity:role:create": "node apps/worker/src/identity-cli.ts role:create",
     "identity:role:assign": "node apps/worker/src/identity-cli.ts role:assign",
-    "identity:user:create": "node apps/worker/src/identity-cli.ts user:create"
+    "identity:user:create": "node apps/worker/src/identity-cli.ts user:create",
+    "identity:user:set-password": "node apps/worker/src/identity-cli.ts user:set-password"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

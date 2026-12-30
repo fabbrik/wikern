@@ -52,6 +52,7 @@ import {
   saveDiscovery,
   updateWikiFromSource,
   type Citation,
+  type WikiActor,
 } from '@wikern/wiki';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
@@ -622,6 +623,22 @@ function missingKeyReply(request: FastifyRequest, reply: FastifyReply): FastifyR
     .send(errorBody('idempotency_key_required', request.correlationId, false));
 }
 
+/**
+ * Attribute wiki writes to the authenticated actor. Agent credentials keep
+ * agent attribution; user sessions attribute as human (`author_type: 'human'`,
+ * audit actor type `user`). The gated dev header keeps the default-agent
+ * behavior used by existing local tests.
+ */
+function wikiActorInput(principal: RequestPrincipal): { readonly actor?: WikiActor } {
+  if (principal.authMode === 'credential') {
+    return { actor: { type: 'agent', id: principal.actorId } };
+  }
+  if (principal.authMode === 'user_session') {
+    return { actor: { type: 'human', id: principal.actorId } };
+  }
+  return {};
+}
+
 type AuthenticatedWriteResult =
   | { readonly ok: true; readonly principal: RequestPrincipal; readonly key: string }
   | { readonly ok: false };
@@ -684,7 +701,7 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
           content: body.content,
           ...(body.contentType !== undefined ? { contentType: body.contentType } : {}),
           ...(body.uri !== undefined ? { uri: body.uri } : {}),
-          ...(auth.principal.authMode === 'credential' ? { agentId: auth.principal.actorId } : {}),
+          ...wikiActorInput(auth.principal),
         });
         return {
           statusCode: result.created ? 201 : 200,
@@ -709,7 +726,7 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
         const result = await updateWikiFromSource(uow, {
           sourceId,
           ...(body.slug !== undefined ? { slug: body.slug } : {}),
-          ...(auth.principal.authMode === 'credential' ? { agentId: auth.principal.actorId } : {}),
+          ...wikiActorInput(auth.principal),
         });
         return {
           statusCode: result.created ? 201 : 200,
@@ -782,7 +799,7 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
           title: body.title,
           body: body.body,
           ...(body.expectedVersionId !== undefined ? { expectedVersionId: body.expectedVersionId } : {}),
-          ...(auth.principal.authMode === 'credential' ? { agentId: auth.principal.actorId } : {}),
+          ...wikiActorInput(auth.principal),
         });
         return {
           statusCode: result.created ? 201 : 200,

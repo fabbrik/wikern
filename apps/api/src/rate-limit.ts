@@ -85,6 +85,9 @@ export interface BucketLimit {
 export const BUCKET_LIMITS: Readonly<Record<string, BucketLimit>> = {
   read: { limit: 1_000, windowSeconds: 60 },
   write: { limit: 300, windowSeconds: 60 },
+  // Login/password attempts are scrypt-expensive and credential-guessing
+  // surface, so they get a small peer-address-keyed budget of their own.
+  auth: { limit: 10, windowSeconds: 60 },
   // Probes are expected to be frequent and are usually unauthenticated, so they
   // scope by peer address. A separate bucket keeps an aggressive probe interval
   // from consuming a tenant's actual read allowance.

@@ -3,11 +3,11 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last pushed baseline:** `4e2c059 Authenticate MCP server with agent credentials and scopes` (STORY-0007; prior `9f94fc9` STORY-0006 scoped authorization, `3074d67` bearer auth, `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`). Pushed through `4e2c059`; CI for `9f94fc9` passed. Local planning draft `ade00e2` is not pushed.
+- **Last pushed baseline:** `b2e23bb` (ADR 0004 / STORY-0009 planning draft; prior pushed `46479ef` STORY-0008, `4e2c059` STORY-0007, `9f94fc9` STORY-0006, `3074d67` bearer auth, `3611671` rename, `813203a` framework; feature baseline `4ba7d64`). Planning draft pushed only; do not push further without explicit approval.
 - **Framework installation:** completed and committed/pushed with setup (`813203a`).
-- **Latest slice (local commit on `main`, not pushed):** STORY-0008 / ADR 0003 — migration `0015`, `@wikern/identity` users/roles/assignments/effective permissions/epoch + audit, HTTP/MCP authorization via effective permission sets, worker CLI `role:create`/`role:assign`/`user:create`, tests, docs.
-- **Current stage (planning, not implemented):** ADR 0004 proposed (tenant-scoped user password auth + opaque sessions) and STORY-0009 drafted, blocked on maintainer approval. STORY-0008 remains complete; full user login/sessions and per-resource ACLs remain future work.
-- **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool effective-permission checks + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with effective-permission authorization (admin-provisioned users/roles/assignments, tenant authorization epoch) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass permissions locally; user login/sessions, role admin API/UI, per-resource ACLs, permission caches future).
+- **Latest slice (local commit on `main`, not pushed):** STORY-0009 implementation — ADR 0004 user password auth + tenant-scoped opaque sessions — migration `0016`, `@wikern/identity` passwords/sessions/email, HTTP `/auth/login` + `/auth/logout`, user-session auth/permissions, human wiki attribution, CLI `--password-stdin`/`user:set-password`, tests, docs.
+- **Current stage (implemented, validated, and committed locally):** STORY-0009 / ADR 0004 complete locally; STORY-0008 and earlier remain complete. Full user login/sessions exist for HTTP; MCP remains agent-credential-only. OIDC/SSO, password reset/MFA, browser cookie/UI, role admin API/UI, per-resource ACLs, and permission caching remain future work.
+- **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool effective-permission checks + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth and user password login/opaque session auth with effective-permission authorization (admin-provisioned users/roles/assignments, tenant authorization epoch, 12h sessions) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass permissions locally; OIDC/SSO, MCP user sessions, role admin API/UI, per-resource ACLs, permission caches future).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -175,12 +175,28 @@
 - Proposed provisioning: keep `identity:user:create --name`, optional `--email` + `--password-stdin` together; add `identity:user:set-password --password-stdin` revoking all user sessions. Human-authored wiki writes attribute `author_type: 'human'` / audit actor `user`.
 - Open approval questions recorded in ADR 0004: local password first vs OIDC, bearer sessions vs cookies + lifetime, tenant-scoped email/login body, CLI provisioning flags, contract/attribution scope.
 
+## Decisions made (2026-12-30 STORY-0009 implementation)
+
+- Maintainer approved ADR 0004 with all five recommended defaults; implemented local password auth for admin-provisioned users, fixed 12h opaque `wikern_usr_v1_<tenant-uuid>_<secret>` bearer sessions (SHA-256 digest only), HTTP login/logout, IP-keyed `auth` rate bucket (10/60s), contract `'not-required'`/`'authenticated'` modes, role-union user permissions, and human wiki attribution.
+- Migration `0016_user_auth_sessions.sql` adds nullable canonical `app_user.email` with per-tenant partial unique index, `user_password`, `user_session` with composite tenant FKs/checks/indexes and forced tenant-only RLS; applied locally (16/16 migrations, total 16).
+- Identity password hashes use Node `crypto.scrypt` encoded parameters/salt + bounds-checked parser + `timingSafeEqual`; unknown tenant/email/no-password/wrong-password all execute dummy scrypt and return uniform `401 unauthenticated`. Password set/change revokes all active sessions in the same transaction and audits without secrets; session mutations do not bump `authorization_epoch`.
+- Logout semantics: identity `revokeUserSession` is idempotent without duplicate audit; over HTTP a revoked/expired token fails auth with `401 unauthenticated`; agent credentials receive `403 forbidden`. Login does not store responses in idempotency storage.
+- CLI keeps `user:create --tenant --name`; optional `--email` + `--password-stdin` must be supplied together; adds `user:set-password --tenant --user-id --password-stdin`; passwords are stdin-only (TTY rejected, one trailing newline stripped), never argv/env/logs; root/worker scripts updated.
+- Implementation fixes: explicit `tenant_id` predicates in session revocation SQL; schema-valid-but-non-RFC-4122 login tenant UUIDs map to `400 invalid_request`; concurrently missing logout session maps to `401`.
+- Docs/runbooks/state updated honestly; OIDC/SSO, password reset/MFA, self-registration, browser cookie/CSRF UI, MCP user sessions, role admin API/UI, per-resource ACLs, role hierarchies, permission caching/projection fencing, `UnitOfWork` widening, credential rotation/admin API, and removing gated dev fallbacks remain unimplemented.
+
+## Validation (STORY-0009)
+
+- Migration `0016` applied locally via `pnpm db:migrate` (`applied: 1, total: 16`).
+- `pnpm verify` passed: architecture check (16 modules, 27 migration tables tenant-scoped with forced RLS/policies), typecheck, **247 unit tests passed (0 failed)** (8 new `tests/unit/user-auth.test.ts`).
+- Compose-network integration via `node:24-alpine` on `wikern_default`: `user-auth` + `auth` + `roles` + `api-contract` + `wiki-api` + `wiki-loop` + `rate-limit` + `mcp-auth` + `tenant-isolation` — **70 passed, 0 failed**.
+- Full `pnpm test:integration` not run: `minio/mc` image unavailable and `local-environment` requires Docker CLI in test container.
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 through STORY-0007 and project rename are committed and pushed through `4e2c059`; ADR 0003 planning draft is local `ade00e2`; STORY-0008 implementation is locally committed on `main` and not pushed.
-- ADR 0004 / STORY-0009 are drafted and await maintainer approval; do not implement before approval.
-- User login/sessions/password/OIDC, role hierarchies, role admin API/UI, per-resource ACLs/spaces/collections, permission caching/materialized projections/projection fencing, `UnitOfWork` permission widening, credential rotation/admin API, and removing the gated dev fallback remain unimplemented. Admin-provisioned user records exist only for the identity seam. The gated dev fallback (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypasses permission checks locally. Preview must not be exposed publicly until full identity exists.
+- STORY-0001 through STORY-0009, project rename, framework install, and ADR 0004 planning draft are committed; pushed through `b2e23bb`. STORY-0009 implementation is committed locally on `main` and not pushed (no push without explicit approval).
+- OIDC/SSO, MFA, email verification, password reset, self-registration, browser cookie/CSRF UI, MCP user sessions, role hierarchies, role admin API/UI, per-resource ACLs/spaces/collections, permission caching/materialized projections/projection fencing, `UnitOfWork` permission widening, credential rotation/admin API, and removing the gated dev fallback remain unimplemented. Gated dev fallbacks (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypass permission checks locally. Preview must not be exposed publicly until full identity exists.
 - `CONTROL_STATUS.audit` remains unenforced (audit calls are handler/domain conventions pending enforcement design).
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
 - Existing product gaps remain as documented in README/docs/PRD (LLM synthesis, embeddings, UI, framework adapters, maintenance workflows).
@@ -191,4 +207,4 @@
 
 ## Next action
 
-Await maintainer approval of ADR 0004 (or answers to its five approval questions) before implementing STORY-0009. STORY-0008 is locally committed on `main`; do not push without explicit approval. If ADR 0004 is deferred, alternatives are per-resource ACLs, role admin API/UI, permission caching/projection fencing, credential rotation, or product roadmap work (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity lands.
+Next candidates require scoping/approval: OIDC/SSO, password reset/MFA, browser UI/cookie sessions, MCP user sessions, role/credential admin API, per-resource ACLs, permission caching/projection fencing, or product roadmap work (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity lands. Pushing STORY-0009 requires explicit maintainer approval.

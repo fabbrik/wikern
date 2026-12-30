@@ -5,9 +5,9 @@ This directory stores standalone ADRs for decisions that affect architecture, se
 ## Files
 
 - [0001 — Adopt lightweight BMAD Lean development framework](0001-bmad-lean-framework.md)
-- [0002 — Authenticate request principals with tenant-bound hashed credentials](0002-authentication-principal-model.md) *(Accepted — stages 1–3 implemented in STORY-0005/0006/0007; effective permission sets added by ADR 0003; login/ACLs remain planned)*
-- [0003 — Users, roles, and effective permission sets for action authorization](0003-users-roles-effective-permissions.md) *(Accepted — implemented in STORY-0008; user login/sessions, role admin API/UI, per-resource ACLs, and permission caching remain planned)*
-- [0004 — Tenant-scoped user password authentication and opaque sessions](0004-user-authentication-sessions.md) *(Proposed — requires maintainer approval before STORY-0009 implementation)*
+- [0002 — Authenticate request principals with tenant-bound hashed credentials](0002-authentication-principal-model.md) *(Accepted — stages 1–3 implemented in STORY-0005/0006/0007; effective permission sets added by ADR 0003; HTTP user password login/sessions added by ADR 0004/STORY-0009; OIDC/SSO and per-resource ACLs remain planned)*
+- [0003 — Users, roles, and effective permission sets for action authorization](0003-users-roles-effective-permissions.md) *(Accepted — implemented in STORY-0008; HTTP user login/sessions added by ADR 0004/STORY-0009; OIDC/SSO, role admin API/UI, per-resource ACLs, and permission caching remain planned)*
+- [0004 — Tenant-scoped user password authentication and opaque sessions](0004-user-authentication-sessions.md) *(Accepted and implemented in STORY-0009; OIDC/SSO, password reset/MFA, browser cookies/UI, MCP user sessions, and per-resource ACLs remain planned)*
 
 ## Existing architecture decisions referenced in code
 

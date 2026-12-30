@@ -2,28 +2,34 @@
  * Request authentication for non-public HTTP endpoints (ADR 0002).
  *
  * Primary path: `Authorization: Bearer <token>` where the opaque token names
- * its tenant and carries a secret whose SHA-256 digest is stored in
- * `agent_credential`. The tenant prefix establishes RLS context before lookup,
- * so the request path never needs an unscoped credential table or BYPASSRLS.
+ * its tenant and carries a secret whose SHA-256 digest is stored in either
+ * `agent_credential` (`wikern_v1_...`) or `user_session` (`wikern_usr_v1_...`).
+ * The tenant prefix establishes RLS context before lookup, so the request path
+ * never needs an unscoped credential table or BYPASSRLS.
  *
  * Development/test fallback: the gated `X-Wikern-Tenant-Id` header remains
  * available only when `ALLOW_HEADER_TENANT=true`, which production refuses.
  *
  * Authorization: each protected endpoint contract declares an action; bearer
- * credentials resolve an effective permission set (ADR 0003) inside the auth
- * transaction. Agents without role assignments use credential scopes; agents
- * with role assignments require both the role union and credential scopes.
- * Empty/legacy grants and resolution failures fail closed. The gated
- * development header fallback bypasses permission checks locally because it is
- * already a local stand-in refused in production.
+ * credentials and user sessions resolve an effective permission set (ADR 0003)
+ * inside the auth transaction. Agents without role assignments use credential
+ * scopes; agents with role assignments require both the role union and
+ * credential scopes; users use their role union only. Empty/legacy grants and
+ * resolution failures fail closed. The gated development header fallback
+ * bypasses permission checks locally because it is already a local stand-in
+ * refused in production.
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withTenant, type PoolLike } from '@wikern/shared';
 import {
   InvalidCredentialError,
+  InvalidUserSessionError,
+  USER_SESSION_TOKEN_PREFIX,
   authenticateCredential,
+  authenticateUserSession,
   parseCredentialToken,
+  parseUserSessionToken,
   resolveEffectivePermissionSet,
   type EffectivePermissionSet,
 } from '@wikern/identity';
@@ -51,6 +57,15 @@ export type RequestPrincipal =
       readonly actorType: 'agent';
       readonly actorId: string;
       readonly credentialId: string;
+      readonly authorizationEpoch: number;
+      readonly permissions: EffectivePermissionSet;
+    }
+  | {
+      readonly authMode: 'user_session';
+      readonly tenantId: string;
+      readonly actorType: 'user';
+      readonly actorId: string;
+      readonly sessionId: string;
       readonly authorizationEpoch: number;
       readonly permissions: EffectivePermissionSet;
     }
@@ -105,6 +120,41 @@ export async function resolvePrincipal(
   if (authorization !== undefined) {
     const token = bearerToken(authorization);
     if (token === undefined) return replyUnauthenticated(request, reply);
+
+    if (token.startsWith(USER_SESSION_TOKEN_PREFIX)) {
+      const parsed = parseUserSessionToken(token);
+      if (parsed === null) return replyUnauthenticated(request, reply);
+
+      const suppliedTenant = request.headers[TENANT_HEADER];
+      if (suppliedTenant !== undefined) {
+        if (typeof suppliedTenant !== 'string' || suppliedTenant.toLowerCase() !== parsed.tenantId) {
+          return replyUnauthenticated(request, reply);
+        }
+      }
+
+      try {
+        const resolved = await withTenant(pool, parsed.tenantId, async (uow) => {
+          const authenticated = await authenticateUserSession(uow, token);
+          const permissions = await resolveEffectivePermissionSet(uow, {
+            kind: 'user',
+            userId: authenticated.userId,
+          });
+          return { authenticated, permissions };
+        });
+        return {
+          authMode: 'user_session',
+          tenantId: resolved.authenticated.tenantId,
+          actorType: 'user',
+          actorId: resolved.authenticated.userId,
+          sessionId: resolved.authenticated.sessionId,
+          authorizationEpoch: resolved.permissions.authorizationEpoch,
+          permissions: resolved.permissions,
+        };
+      } catch (error) {
+        if (error instanceof InvalidUserSessionError) return replyUnauthenticated(request, reply);
+        throw error;
+      }
+    }
 
     const parsed = parseCredentialToken(token);
     if (parsed === null) return replyUnauthenticated(request, reply);
@@ -167,7 +217,8 @@ export async function authorizeContractRequest(
 
   if (
     rule !== 'none' &&
-    principal.authMode === 'credential' &&
+    rule !== 'authenticated' &&
+    (principal.authMode === 'credential' || principal.authMode === 'user_session') &&
     !principal.permissions.allows(rule.action)
   ) {
     void reply.code(403).send({

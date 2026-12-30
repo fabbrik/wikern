@@ -28,15 +28,22 @@ export type AuthMode = 'public' | 'session' | 'api-key' | 'agent';
 /**
  * What the effective permission set must permit (AD-1).
  * `none` is only legitimate for genuinely public endpoints.
+ * `authenticated` requires only a valid resolved principal; handlers narrow the
+ * principal type where needed (for example logout requires a user session).
  */
-export type AuthorizationRule = 'none' | { readonly action: string; readonly resourceType: string };
+export type AuthorizationRule =
+  | 'none'
+  | 'authenticated'
+  | { readonly action: string; readonly resourceType: string };
 
 /**
  * `natural`        — the operation is inherently idempotent (reads, PUT of a full resource)
  * `key-required`   — unsafe and non-idempotent; requires an Idempotency-Key
  * `not-applicable` — no state change is possible
+ * `not-required`   — unsafe but duplicate execution is acceptable and the response
+ *                    must NOT be stored for replay (login returns a one-time secret)
  */
-export type IdempotencyMode = 'natural' | 'key-required' | 'not-applicable';
+export type IdempotencyMode = 'natural' | 'key-required' | 'not-applicable' | 'not-required';
 
 export type AuditBehavior = 'none' | { readonly action: string; readonly resourceType: string };
 
@@ -125,9 +132,15 @@ export function registerEndpoint<T extends TSchema | undefined = undefined>(
     // convention is what let Story 1.6 ship `rateLimit` on every endpoint while
     // enforcing none of it.
     preHandler: async (request: FastifyRequest, reply: FastifyReply) => {
+      // Login uses a dedicated auth bucket keyed by the peer address, not the
+      // caller-controlled tenant header, so rotating headers cannot bypass it.
+      const rateScope =
+        contract.rateLimit.bucket === 'auth'
+          ? `ip:${request.ip}`
+          : principalFor(request as unknown as { headers: Record<string, unknown>; ip: string });
       const allowed = await enforce(request, reply, {
         store: currentRateLimitStore(),
-        tenantId: principalFor(request as unknown as { headers: Record<string, unknown>; ip: string }),
+        tenantId: rateScope,
         rule: contract.rateLimit,
       });
       if (!allowed) return reply;

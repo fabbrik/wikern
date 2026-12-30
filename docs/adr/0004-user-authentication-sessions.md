@@ -1,9 +1,9 @@
 # ADR 0004 — Tenant-scoped user password authentication and opaque sessions
 
-- **Status:** Proposed
+- **Status:** Accepted and implemented in STORY-0009 — approved 2026-12-30 via maintainer instruction to continue development with all five recommended defaults
 - **Date:** 2026-12-30
 - **Deciders:** Repository maintainer(s)
-- **Related:** `docs/adr/0002-authentication-principal-model.md`, `docs/adr/0003-users-roles-effective-permissions.md`, `docs/stories/STORY-0009-user-authentication-sessions.md`, `packages/identity`, `apps/api/src/auth.ts`, `apps/api/src/contract.ts`, `apps/worker/src/identity-cli.ts`, `migrations/0015_roles_effective_permissions.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, README
+- **Related:** `docs/adr/0002-authentication-principal-model.md`, `docs/adr/0003-users-roles-effective-permissions.md`, `docs/stories/STORY-0009-user-authentication-sessions.md`, `packages/identity`, `apps/api/src/auth.ts`, `apps/api/src/contract.ts`, `apps/worker/src/identity-cli.ts`, `migrations/0015_roles_effective_permissions.sql`, `migrations/0016_user_auth_sessions.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, README
 
 ## Context
 
@@ -40,7 +40,7 @@ One forward migration (`0016`) with all new tables using `ENABLE` + `FORCE ROW L
 - Session tokens use the opaque tenant-bound form `wikern_usr_v1_<tenant-uuid>_<43-char base64url secret>` (32 random bytes; distinct prefix from agent credential `wikern_v1_`). Only the SHA-256 digest of the secret is stored. The visible tenant id lets the request path open `withTenant` before hashed lookup, preserving RLS and avoiding any unscoped table.
 - Sessions have a fixed 12-hour lifetime from creation (an identity constant; no new env var) with no sliding renewal or refresh token in this slice. Each authentication checks the session row exists in the caller's tenant, is not revoked, is unexpired, and that the user still exists. Any failure maps to `401 unauthenticated`; never fall back to another principal or default allow.
 - `POST /api/v1/auth/login` (public) verifies `{ tenantId, email, password }`, creates a session, and returns `{ token, expiresAt, user: { id, name, email } }`. The token is shown once and never logged/audited. Login failures use the uniform standard `401 unauthenticated`; validation failures use the standard `400 invalid_request`; rate limiting uses a dedicated `auth` bucket keyed by peer address (not the caller-controlled tenant header).
-- `POST /api/v1/auth/logout` requires an authenticated user session; it revokes only the caller's session idempotently (repeat call succeeds) and audits `user.logout`. Agent credentials get `403 forbidden` from logout (the endpoint is for user sessions).
+- `POST /api/v1/auth/logout` requires an authenticated user session; it revokes only the caller's session and audits `user.logout` on the first revocation. Agent credentials get `403 forbidden` from logout (the endpoint is for user sessions). Revocation is idempotent at the identity seam (`revokeUserSession` returns an already-revoked row without a second audit entry); over HTTP, a revoked or expired token no longer authenticates, so replaying logout with it returns the standard `401 unauthenticated`.
 - `apps/api/src/auth.ts` dispatches `Authorization: Bearer` tokens by prefix, authenticates the session inside `withTenant`, and resolves effective permissions with the existing `resolveEffectivePermissionSet({ kind: 'user', userId })` (role union; empty grants fail closed). `RequestPrincipal` gains a `user_session` mode carrying `sessionId`, `authorizationEpoch`, and `permissions`; action checks use the same `permissions.allows(action)` rule as agent credentials, and denied actions keep `403 forbidden`. Session creation/revocation does not bump `authorization_epoch` (only permission mutations do); role changes take effect on the next request because nothing is cached.
 - User-session writes that record authorship (wiki sources/page versions/discoveries) attribute to the human actor (`author_type: 'human'`, `author_id: userId`, audit actor type `user`) rather than masquerading as an agent. Surface/loop inputs accept an actor while keeping existing agent/default behavior unchanged.
 
@@ -95,16 +95,24 @@ One forward migration (`0016`) with all new tables using `ENABLE` + `FORCE ROW L
 
 ## Approval questions (recommended defaults)
 
+**Approved 2026-12-30:** Maintainer instructed "commit, push and continue with development" after reviewing this draft, adopting all five recommended defaults below. Implementation proceeded in STORY-0009.
+
 1. **Local password auth first:** admin-provisioned users with local email/password (scrypt), OIDC/SSO/password reset deferred (recommended). Alternative: OIDC-first external provider.
 2. **Session transport and lifetime:** opaque tenant-bound sessions sent as `Authorization: Bearer` tokens, fixed 12-hour expiry, logout + password-change revocation, no refresh token (recommended). Alternative: cookies+CSRF or shorter/longer/refreshable sessions.
 3. **Tenant-scoped identity:** email unique per tenant, login body includes `tenantId`, existing email-less users stay non-login until provisioned (recommended). Alternative: global email lookup table.
 4. **CLI provisioning:** keep `user:create --name`; optional `--email` + `--password-stdin` together; add `user:set-password --password-stdin` revoking all sessions (recommended). Alternative: required email/password at create or password via argv/env.
 5. **Contract and surface scope:** add `'not-required'` idempotency mode for login and `'authenticated'` authorization rule for logout; MCP remains agent-credential-only; human-authored wiki writes attribute as `human` (recommended). Alternative: keep contract modes unchanged via key-required login or grant a logout scope.
 
+## Implemented evidence (STORY-0009)
+
+- `migrations/0016_user_auth_sessions.sql` adds nullable canonical `app_user.email` with a per-tenant partial unique index, `user_password`, and `user_session` with composite tenant FKs, checks, indexes, forced RLS, and tenant-only `tenant_isolation` policies; applied locally as migration 16/16. Architecture check reports 27 migration tables tenant-scoped with forced RLS/policies.
+- `packages/identity/src/internal/user-auth.ts` implements scrypt hash/verify (encoded parameters/salt, bounds-checked parser, `timingSafeEqual`), uniform dummy verification for missing credentials, `wikern_usr_v1_<tenant-uuid>_<secret>` session tokens with SHA-256 session hash storage, and session create/authenticate/revoke/revoke-all with audit events. `roles.ts` adds email validation/conflict handling.
+- `apps/api/src/routes/auth.ts` implements public `POST /api/v1/auth/login` (`idempotency: 'not-required'`, `auth` rate bucket keyed by peer IP) and session-only `POST /api/v1/auth/logout` (`authorization: 'authenticated'`, agent credentials `403`, user-session revocation). `apps/api/src/auth.ts` dispatches by token prefix, resolves user session permissions via `resolveEffectivePermissionSet({ kind: 'user', userId })`, and preserves `401`/`403`/header-conflict/dev-fallback behavior.
+- `packages/wiki` accepts `WikiActor`/`WikiActorInput`; HTTP user-session writes record `author_type: 'human'`/`author_id: userId` and audit `actorType: 'user'`, while agent/default behavior is unchanged.
+- Worker CLI keeps `user:create --tenant --name`; adds optional `--email` + `--password-stdin` together and `user:set-password --tenant --user-id --password-stdin` (stdin only, no TTY, one trailing newline stripped), revoking active sessions on password change; root/worker scripts updated.
+- Tests: `tests/unit/user-auth.test.ts` (token shape/parsing, scrypt hashing/verification, normalization/validation, contract modes, login validation/uniform 401/auth-bucket coverage) and `tests/integration/user-auth.test.ts` (lifecycle/audit/RLS, HTTP login/logout/uniform failures/no replay storage/agent 403, IP-keyed rate limit, role changes mid-session, human attribution, cross-tenant isolation, CLI stdin, expiry/revocation/password-change invalidation). Existing auth/roles/MCP/contract/wiki/rate-limit/tenant-isolation suites still pass.
+
 ## Validation / follow-up
 
-- Apply migration `0016` locally and verify architecture/RLS conformance (all new tables tenant-scoped, forced RLS, tenant-only policy, composite tenant FKs).
-- Unit tests: token parse/format, scrypt hash/verify and parameter validation, uniform failure paths, session create/authenticate/expiry/revocation, password-change session invalidation, contract mode behavior, principal mapping and wiki actor attribution.
-- Integration (Compose network): `tests/integration/user-auth.test.ts` covering login success/failure/uniform shape, session access allow/deny via roles and role changes mid-session, logout idempotency, expiry/revocation, password change revoking sessions, cross-tenant isolation, CLI `--password-stdin`, plus existing `auth`/`roles`/`mcp-auth`/`api-contract`/`wiki-loop` suites.
-- Update README/PRD/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PROJECT_CONTEXT, ADR 0002/0003/0004 + index, permission runbooks where reachability/labels change, STORY-0009, and `.ai` state/metrics/review honestly; commit locally only, no push without approval.
+- Apply migration `0016` locally and verify architecture/RLS conformance (all new tables tenant-scoped, forced RLS, tenant-only policy, composite tenant FKs). Done; see STORY-0009 and `.ai/STATE.md` for exact validation totals.
 - Deferred follow-ups remain: OIDC/SSO, password reset/MFA, browser cookies/CSRF/UI, role/credential admin API, MCP user auth, per-resource ACLs, permission caching, removing the gated dev fallback.

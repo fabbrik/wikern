@@ -1,31 +1,32 @@
 # Current Task
 
-- **Task ID:** 2026-12-30-adr-0004-story-0009-planning
-- **Title:** Plan tenant-scoped user password authentication and sessions (ADR 0004 + STORY-0009)
-- **Status:** Draft — blocked on maintainer approval of ADR 0004; not implemented
+- **Task ID:** 2026-12-30-story-0009-user-authentication-sessions
+- **Title:** Implement tenant-scoped user password authentication and sessions (ADR 0004 / STORY-0009)
+- **Status:** Implemented, validated, and committed locally on `main`; not pushed (push requires explicit approval)
 - **Track:** C — Architecture/security
 - **Workflow:** `.ai/workflows/ARCHITECTURE.md`
 - **Story:** `docs/stories/STORY-0009-user-authentication-sessions.md`
-- **ADR:** `docs/adr/0004-user-authentication-sessions.md` (Proposed)
-- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002/0003, `docs/PRD.md`), L2 (`packages/identity/*`, `apps/api/src/{auth,contract,rate-limit,routes/organizations,server}.ts`, `apps/worker/src/identity-cli.ts`, `packages/shared/src/{tenant,repository}.ts`, `packages/wiki/src/internal/loop.ts`, migrations `0010`/`0015`, tests).
-
-## Objective
-
-Produce a reviewable architecture decision and scoped story for local password login, tenant-scoped opaque user sessions, HTTP login/logout contracts, and CLI provisioning for admin-provisioned users, including human author attribution, without starting implementation before approval.
+- **ADR:** `docs/adr/0004-user-authentication-sessions.md` (Accepted and implemented)
+- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002/0003/0004, `docs/PRD.md`, `docs/TEST_STRATEGY.md`), L2 (`packages/identity/*`, `packages/wiki/src/internal/loop.ts`, `apps/api/src/{auth,contract,rate-limit,main,routes/*}.ts`, `apps/worker/src/identity-cli.ts`, `packages/shared/src/{tenant,audit-entry,outbox}.ts`, migrations `0010`/`0015`/`0016`, tests).
 
 ## Deliverables
 
-- Added `docs/adr/0004-user-authentication-sessions.md` (Proposed; five approval questions with recommendations).
-- Added `docs/stories/STORY-0009-user-authentication-sessions.md` (Draft, blocked on ADR approval; acceptance criteria, scope/non-goals, validation plan).
-- Updated `docs/adr/README.md`, `docs/stories/README.md` (also added missing STORY-0007/0008 links), `.ai/STATE.md`, `.ai/CURRENT_TASK.md`.
-- No application code, migrations, tests, config, or dependencies changed.
+- Migration `migrations/0016_user_auth_sessions.sql`: canonical nullable `app_user.email` + per-tenant partial unique index, `user_password`, `user_session` with composite tenant FKs/checks/indexes and forced tenant-only RLS; applied locally (16/16).
+- `@wikern/identity`: `validation.ts` email/password helpers; `roles.ts` email support + `UserEmailConflictError`; `user-auth.ts` scrypt hash/verify with dummy path, opaque session token helpers, password auth, session create/authenticate/revoke/revoke-all, audits; public exports in `src/index.ts`.
+- `apps/api`: contract modes `'not-required'`/`'authenticated'` and IP-keyed `auth` rate bucket; `routes/auth.ts` login/logout; `auth.ts` prefix dispatch/user-session principal/permissions; `routes/wiki.ts` actor attribution; `main.ts` registration.
+- `packages/wiki`: `WikiActor`/`WikiActorInput` human/agent attribution in loop.
+- `apps/worker/src/identity-cli.ts` + root/worker packages: `--password-stdin`, optional `--email`, `user:set-password`.
+- Tests: `tests/unit/user-auth.test.ts` (8) and `tests/integration/user-auth.test.ts` (6 covering lifecycle/audit/RLS, login/logout/uniform failures/no replay/agent 403, IP-keyed rate limit, mid-session role changes, human attribution, cross-tenant isolation, CLI stdin, expiry/revocation/password-change).
+- Docs updated: README/PRD/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PROJECT_CONTEXT, ADR 0002/0003/0004 + indexes, permission runbooks/index, STORY-0009, `.ai/STATE.md`/`REVIEW.md`/`METRICS.md`.
 
 ## Validation
 
-- Docs/task-state-only change: architecture-check/typecheck/unit suite not affected by content but not re-run in this planning step (prior STORY-0008 baseline: `pnpm verify` 239 unit tests pass).
-- Checked proposal against existing RLS pattern (`packages/shared/src/tenant.ts`), identity token hashing/effective resolution, HTTP contract/rate-limit/auth wiring, migration `0015`, and wiki author constraints (`migrations/0010_pages.sql`).
+- `pnpm verify`: architecture check (16 modules, 27 migration tables tenant-scoped with forced RLS/policies), typecheck, **247 unit tests passed, 0 failed**.
+- Compose-network integration via `node:24-alpine` on `wikern_default`: `user-auth` + `auth` + `roles` + `api-contract` + `wiki-api` + `wiki-loop` + `rate-limit` + `mcp-auth` + `tenant-isolation` — **70 passed, 0 failed**.
+- Migration applied locally: `pnpm db:migrate` -> `applied: 1, total: 16` (with inline local Compose env; no `.env`).
+- Full `pnpm test:integration` not run: unavailable `minio/mc` image and `local-environment` needing Docker CLI inside test container.
 
 ## Remaining work / next action
 
-- Commit this planning draft locally; do not push without explicit approval.
-- Await maintainer answers to ADR 0004 approval questions. If approved, convert STORY-0009 to Ready and implement migration `0016`, identity password/session APIs, contract mode additions, API login/logout + session auth, human attribution, CLI, tests, and docs.
+- Push STORY-0009 only with explicit maintainer approval; otherwise continue with a scoped next story.
+- Remaining non-goals stay documented: OIDC/SSO, MFA/email verification/password reset, self-registration, browser cookie/CSRF UI, MCP user sessions, role/credential admin API/UI, per-resource ACLs/classification filters, role hierarchy, permission caching/projections, credential rotation, removing gated dev fallbacks.

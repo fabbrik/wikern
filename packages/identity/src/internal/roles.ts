@@ -12,7 +12,7 @@ import { audit, newId, type UnitOfWork } from '@wikern/shared';
 import { bumpAuthorizationEpoch } from './authorization.ts';
 import { AgentNotFoundError } from './credentials.ts';
 import { normalizeScopes } from './scopes.ts';
-import { assertNonEmptyText, assertUuid, MAX_NAME_LENGTH } from './validation.ts';
+import { assertNonEmptyText, assertUuid, MAX_NAME_LENGTH, normalizeEmail } from './validation.ts';
 
 export class RoleNotFoundError extends Error {
   readonly code = 'role_not_found' as const;
@@ -47,6 +47,17 @@ export class RoleNameConflictError extends Error {
   }
 }
 
+export class UserEmailConflictError extends Error {
+  readonly code = 'user_email_conflict' as const;
+  readonly email: string;
+
+  constructor(email: string) {
+    super(`user email already exists in this tenant: ${email}`);
+    this.name = 'UserEmailConflictError';
+    this.email = email;
+  }
+}
+
 export interface Role {
   readonly id: string;
   readonly tenantId: string;
@@ -59,6 +70,7 @@ export interface AppUser {
   readonly id: string;
   readonly tenantId: string;
   readonly name: string;
+  readonly email: string | null;
   readonly createdAt: Date;
 }
 
@@ -82,6 +94,7 @@ interface UserRow {
   id: string;
   tenant_id: string;
   name: string;
+  email: string | null;
   created_at: Date;
 }
 
@@ -106,7 +119,13 @@ function toRole(row: RoleRow, scopes: readonly string[]): Role {
 }
 
 function toUser(row: UserRow): AppUser {
-  return { id: row.id, tenantId: row.tenant_id, name: row.name, createdAt: row.created_at };
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    name: row.name,
+    email: row.email,
+    createdAt: row.created_at,
+  };
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -235,20 +254,28 @@ export async function setRoleScopes(
 }
 
 const INSERT_USER_SQL = `
-  INSERT INTO app_user (id, tenant_id, name)
-  VALUES ($1, $2, $3)
-  RETURNING id, tenant_id, name, created_at;
+  INSERT INTO app_user (id, tenant_id, name, email)
+  VALUES ($1, $2, $3, $4)
+  RETURNING id, tenant_id, name, email, created_at;
 `;
 
 export async function createUser(
   uow: UnitOfWork,
-  input: { readonly name: string },
+  input: { readonly name: string; readonly email?: string },
 ): Promise<AppUser> {
   const name = assertNonEmptyText(input.name, 'name', MAX_NAME_LENGTH);
+  const email = input.email === undefined ? null : normalizeEmail(input.email);
   const id = newId();
-  const result = (await uow.client.query(INSERT_USER_SQL, [id, uow.tenantId, name])) as {
-    rows: UserRow[];
-  };
+
+  let result: { rows: UserRow[] };
+  try {
+    result = (await uow.client.query(INSERT_USER_SQL, [id, uow.tenantId, name, email])) as {
+      rows: UserRow[];
+    };
+  } catch (error) {
+    if (email !== null && isUniqueViolation(error)) throw new UserEmailConflictError(email);
+    throw error;
+  }
   const row = result.rows[0];
   if (row === undefined) throw new Error('user insert returned no row');
 
@@ -258,14 +285,14 @@ export async function createUser(
     action: 'user.created',
     resourceType: 'app_user',
     resourceId: id,
-    changedFields: ['name'],
+    changedFields: email === null ? ['name'] : ['name', 'email'],
   });
 
   return toUser(row);
 }
 
 const SELECT_USERS_SQL = `
-  SELECT id, tenant_id, name, created_at
+  SELECT id, tenant_id, name, email, created_at
   FROM app_user
   ORDER BY created_at, id;
 `;

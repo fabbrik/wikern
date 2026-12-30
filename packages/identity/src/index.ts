@@ -8,8 +8,9 @@
  *
  * Implemented today: tenant-scoped agents and hashed bearer credentials (ADR 0002),
  * scoped action authorization, users/roles/role assignments, authorization epoch,
- * and effective permission resolution (ADR 0003). User login/sessions and
- * per-resource ACLs remain planned.
+ * effective permission resolution (ADR 0003), and admin-provisioned user
+ * passwords plus opaque tenant-scoped sessions (ADR 0004). Self-service
+ * registration, OIDC/SSO, password reset, and per-resource ACLs remain planned.
  */
 export {
   createAgent,
@@ -41,6 +42,14 @@ export {
 } from './internal/authorization.ts';
 
 export {
+  normalizeEmail,
+  assertPasswordInput,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  MAX_EMAIL_LENGTH,
+} from './internal/validation.ts';
+
+export {
   createRole,
   listRoles,
   setRoleScopes,
@@ -51,11 +60,38 @@ export {
   RoleNotFoundError,
   UserNotFoundError,
   RoleNameConflictError,
+  UserEmailConflictError,
   type Role,
   type AppUser,
   type RoleAssignment,
   type CreateRoleInput,
 } from './internal/roles.ts';
+
+export {
+  USER_SESSION_TOKEN_PREFIX,
+  USER_SESSION_TTL_SECONDS,
+  InvalidUserCredentialsError,
+  InvalidUserSessionError,
+  UserSessionNotFoundError,
+  hashUserPassword,
+  verifyUserPassword,
+  hashUserSessionSecret,
+  formatUserSessionToken,
+  parseUserSessionToken,
+  authenticateUserPassword,
+  setUserPassword,
+  createUserSession,
+  authenticateUserSession,
+  revokeUserSession,
+  revokeUserSessions,
+  type UserSession,
+  type IssuedUserSession,
+  type AuthenticatedUserSession,
+  type UserSessionTokenParts,
+  type SessionOptions,
+  type PasswordUser,
+  type SetUserPasswordResult,
+} from './internal/user-auth.ts';
 
 export {
   resolveEffectivePermissionSet,

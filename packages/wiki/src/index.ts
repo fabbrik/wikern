@@ -28,6 +28,8 @@ export {
   type SaveDiscoveryInput,
   type SaveDiscoveryResult,
   type PlaceLink,
+  type WikiActor,
+  type WikiActorInput,
 } from './internal/loop.ts';
 
 export const MODULE_NAME = 'wiki' as const;

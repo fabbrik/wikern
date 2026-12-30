@@ -26,11 +26,11 @@ specification of intended failure handling, not operational guidance, and is lab
 | 10 | Token budget exceeded | [token-budget-exceeded](token-budget-exceeded.md) | No — Epic 6 |
 | 11 | Empty retrieval | [empty-retrieval](empty-retrieval.md) | No — Epic 6 |
 | 12 | Conflicting sources | [conflicting-sources](conflicting-sources.md) | No — Epic 6 |
-| 13 | Permission service fails | [permission-service-fails](permission-service-fails.md) | No — Epic 3 (in-process action-level resolution exists per ADR 0003) |
+| 13 | Permission service fails | [permission-service-fails](permission-service-fails.md) | No — Epic 3 (in-process action-level resolution and local user sessions exist per ADR 0003/0004) |
 | 14 | Audit service fails | [audit-service-fails](audit-service-fails.md) | **Yes** |
 | 15 | Notification delivery fails | [notification-delivery-fails](notification-delivery-fails.md) | No — Epic 8 |
 | 16 | Billing service fails | [billing-service-fails](billing-service-fails.md) | No — Epic 8 |
-| 17 | Permission change mid-flight | [permission-change-mid-flight](permission-change-mid-flight.md) | No — Epic 3 (next-call role/revocation changes exist; projections/delivery re-check do not) |
+| 17 | Permission change mid-flight | [permission-change-mid-flight](permission-change-mid-flight.md) | No — Epic 3 (next-call role/revocation/session-logout changes exist; projections/delivery re-check do not) |
 | 18 | Cache invalidation storm | [cache-invalidation-storm](cache-invalidation-storm.md) | No — Epic 7 |
 
 ## Standing facts for every incident

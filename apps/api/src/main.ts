@@ -19,6 +19,7 @@ import { buildServer } from './server.ts';
 import { checkLiveness, checkReadiness } from './health.ts';
 import { registerOrganizationRoutes } from './routes/organizations.ts';
 import { registerWikiRoutes } from './routes/wiki.ts';
+import { registerAuthRoutes } from './routes/auth.ts';
 import {
   MemoryRateLimitStore,
   ValkeyRateLimitStore,
@@ -81,6 +82,7 @@ async function main(): Promise<void> {
   });
   registerOrganizationRoutes(app, pool);
   registerWikiRoutes(app, pool);
+  registerAuthRoutes(app, pool);
   await app.ready();
 
   const shutdown = async (): Promise<void> => {

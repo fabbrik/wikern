@@ -1,6 +1,6 @@
 /**
- * Local provisioning CLI for agent credentials, users, roles, and role
- * assignments (ADR 0002 / ADR 0003).
+ * Local provisioning CLI for agent credentials, users, roles, role
+ * assignments, and user passwords (ADR 0002 / ADR 0003 / ADR 0004).
  *
  * Usage (worker-role environment required by loadConfig):
  *   pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes> [--expires-at <iso>]
@@ -8,11 +8,17 @@
  *   pnpm identity:revoke -- --tenant <uuid> --credential <uuid>
  *   pnpm identity:role:create -- --tenant <uuid> --name <name> --scope <scopes>
  *   pnpm identity:role:assign -- --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>
- *   pnpm identity:user:create -- --tenant <uuid> --name <name>
+ *   pnpm identity:user:create -- --tenant <uuid> --name <name> [--email <address> --password-stdin]
+ *   pnpm identity:user:set-password -- --tenant <uuid> --user-id <uuid> --password-stdin
  *
  * `--scope` is a comma-separated list of endpoint actions (`wiki.page.read`),
  * namespace wildcards (`wiki.*`), or `*`. Scopes are required and stored with
  * the credential's hash / as role grants.
+ *
+ * `--password-stdin` reads the password from standard input on a single line
+ * (a trailing newline is stripped). Passwords are never accepted in argv or
+ * environment variables and are never printed. `--email` and `--password-stdin`
+ * must be supplied together on `user:create` to provision a login-capable user.
  *
  * The plaintext token is printed once on stdout by `issue`; only its hash is
  * stored. This CLI uses the RLS-respecting DATABASE_URL inside `withTenant`, so
@@ -31,7 +37,11 @@ import {
   getAuthorizationEpoch,
   issueCredential,
   revokeCredential,
+  setUserPassword,
 } from '@wikern/identity';
+
+/** Flags that carry no value and act as booleans when present. */
+const BOOLEAN_FLAGS = new Set(['password-stdin']);
 
 function parseFlags(argv: readonly string[]): Map<string, string> {
   const flags = new Map<string, string>();
@@ -41,6 +51,11 @@ function parseFlags(argv: readonly string[]): Map<string, string> {
       throw new Error(`unexpected argument: ${arg ?? ''}`);
     }
     const key = arg.slice(2);
+    if (BOOLEAN_FLAGS.has(key)) {
+      if (flags.has(key)) throw new Error(`duplicate flag: --${key}`);
+      flags.set(key, 'true');
+      continue;
+    }
     const value = argv[i + 1];
     if (key.length === 0 || value === undefined || value.startsWith('--')) {
       throw new Error(`missing value for --${key}`);
@@ -50,6 +65,18 @@ function parseFlags(argv: readonly string[]): Map<string, string> {
     i += 1;
   }
   return flags;
+}
+
+async function readPasswordFromStdin(): Promise<string> {
+  if (process.stdin.isTTY) {
+    throw new Error('--password-stdin requires the password to be piped on standard input');
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  return raw.endsWith('\r\n') ? raw.slice(0, -2) : raw.endsWith('\n') ? raw.slice(0, -1) : raw;
 }
 
 function rejectUnknown(flags: Map<string, string>, allowed: readonly string[]): void {
@@ -73,13 +100,20 @@ function parseScopeFlag(flags: Map<string, string>): string[] {
   return scopes;
 }
 
-const COMMANDS = new Set(['issue', 'revoke', 'role:create', 'role:assign', 'user:create']);
+const COMMANDS = new Set([
+  'issue',
+  'revoke',
+  'role:create',
+  'role:assign',
+  'user:create',
+  'user:set-password',
+]);
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (command === undefined || !COMMANDS.has(command)) {
     throw new Error(
-      'command must be one of "issue", "revoke", "role:create", "role:assign", or "user:create"',
+      'command must be one of "issue", "revoke", "role:create", "role:assign", "user:create", or "user:set-password"',
     );
   }
   const flags = parseFlags(rest);
@@ -193,16 +227,54 @@ async function main(): Promise<void> {
     }
 
     if (command === 'user:create') {
-      rejectUnknown(flags, ['tenant', 'name']);
+      rejectUnknown(flags, ['tenant', 'name', 'email', 'password-stdin']);
       const tenantId = required(flags, 'tenant');
       const name = required(flags, 'name');
-      const user = await withTenant(pool, tenantId, (uow) => createUser(uow, { name }));
+      const email = flags.get('email');
+      const usePasswordStdin = flags.has('password-stdin');
+      if ((email !== undefined) !== usePasswordStdin) {
+        throw new Error('provide --email and --password-stdin together for a login-capable user');
+      }
+      const password = usePasswordStdin ? await readPasswordFromStdin() : undefined;
+      const result = await withTenant(pool, tenantId, async (uow) => {
+        const user = await createUser(uow, {
+          name,
+          ...(email !== undefined ? { email } : {}),
+        });
+        const passwordResult =
+          password !== undefined ? await setUserPassword(uow, user.id, password) : undefined;
+        return { user, passwordResult };
+      });
       console.log(
         JSON.stringify({
           tenantId,
-          userId: user.id,
-          name: user.name,
-          createdAt: user.createdAt.toISOString(),
+          userId: result.user.id,
+          name: result.user.name,
+          email: result.user.email,
+          createdAt: result.user.createdAt.toISOString(),
+          ...(result.passwordResult !== undefined ? { passwordSet: true } : {}),
+        }),
+      );
+      return;
+    }
+
+    if (command === 'user:set-password') {
+      rejectUnknown(flags, ['tenant', 'user-id', 'password-stdin']);
+      const tenantId = required(flags, 'tenant');
+      const userId = required(flags, 'user-id');
+      if (!flags.has('password-stdin')) {
+        throw new Error('--password-stdin is required');
+      }
+      const password = await readPasswordFromStdin();
+      const updated = await withTenant(pool, tenantId, (uow) =>
+        setUserPassword(uow, userId, password),
+      );
+      console.log(
+        JSON.stringify({
+          tenantId,
+          userId: updated.userId,
+          updatedAt: updated.updatedAt.toISOString(),
+          revokedSessions: updated.revokedSessions,
         }),
       );
       return;

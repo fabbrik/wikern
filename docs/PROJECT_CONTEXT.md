@@ -7,7 +7,7 @@ Wikern is an early-stage, local-first knowledge engine for persistent, source-ba
 - **Language/runtime:** TypeScript (strict, TypeScript 7), Node.js 24+, native type-stripping with explicit `.ts` imports; no build step.
 - **Package manager:** pnpm 10.18.0 workspaces (`apps/*`, `packages/*`, `examples`).
 - **Data/infra:** PostgreSQL 18 + pgvector, Valkey, Docker Compose, S3-compatible object storage (MinIO in development).
-- **Surfaces today:** Fastify HTTP API (`apps/api`, agent bearer authentication + effective-permission authorization), stdio MCP tools server (`apps/mcp`, same credentials/effective permissions with dev-only gated `--tenant`), background worker + identity CLI (`apps/worker`), config/RLS check (`apps/web` only).
+- **Surfaces today:** Fastify HTTP API (`apps/api`, agent bearer + user-session authentication and effective-permission authorization, email/password login/logout), stdio MCP tools server (`apps/mcp`, agent credentials/effective permissions only with dev-only gated `--tenant`), background worker + identity CLI (`apps/worker`), config/RLS check (`apps/web` only).
 - **Default behavior without external providers:** deterministic extractive page synthesis; lexical retrieval (`mode: "lexical"`).
 
 ## Architecture in one paragraph
@@ -20,21 +20,21 @@ Wikern is an early-stage, local-first knowledge engine for persistent, source-ba
 - Package boundaries and declared dependency edges; no framework dependencies in core packages.
 - Single config module (`packages/shared/src/config.ts`); no ad hoc environment reads.
 - Forward-only migrations; no editing shipped migration files.
-- Honest documentation: implemented admin-provisioned users/roles/effective permission sets must not be described as user login/sessions, role admin APIs/UI, per-resource ACLs, or permission caches; other planned features (LLM synthesis, embeddings, adapters, UI, connectors) must stay labeled planned.
+- Honest documentation: implemented admin-provisioned local-password user login/opaque sessions and roles/effective permission sets must not be described as OIDC/SSO, self-registration/password reset/MFA, browser cookie/CSRF UI, MCP user sessions, role admin APIs/UI, per-resource ACLs, or permission caches; other planned features (LLM synthesis, embeddings, adapters, UI, connectors) must stay labeled planned.
 - Never commit secrets or expose the development stack.
 
 ## Repository map (see `docs/CODE_MAP.md` for detail)
 
 ```text
-apps/api         Fastify HTTP API (health/readiness/metrics, organizations, wiki loop + read/list + bearer auth)
-apps/mcp         Stdio MCP JSON-RPC tools server over the wiki loop (credential auth + effective permissions)
-apps/worker      Background jobs: outbox, audit chaining, retention, metering; identity/role/user CLI
+apps/api         Fastify HTTP API (health/readiness/metrics, organizations, wiki loop + read/list, login/logout, agent + user-session auth)
+apps/mcp         Stdio MCP JSON-RPC tools server over the wiki loop (agent-credential auth + effective permissions)
+apps/worker      Background jobs: outbox, audit chaining, retention, metering; identity/role/user/password CLI
 apps/web         Configuration/RLS validation only (not a UI)
 packages/wiki    Framework-neutral ingest → update → query → save loop
-packages/identity Agent/credential/role/user entities + effective permissions + authorization epoch (login/ACLs planned)
+packages/identity Agent/credential/role/user entities + local passwords/opaque sessions + effective permissions + authorization epoch (OIDC/ACLs planned)
 packages/...     Other domain modules (knowledge, retrieval, ingestion, audit, ...)
 examples/        Deterministic LangGraph + Google ADK MCP demo (not adapters)
-migrations/      Forward-only SQL migrations 0001–0015
+migrations/      Forward-only SQL migrations 0001–0016
 docs/            Context, architecture, code map, conventions, ADRs, runbooks
 .ai/             Lightweight task state, workflows, templates, policies
 ```

@@ -1,7 +1,7 @@
 # STORY-0009: User password authentication and tenant-scoped sessions
 
 - **Story ID:** STORY-0009
-- **Status:** Draft — blocked on maintainer approval of ADR 0004; not implemented
+- **Status:** Completed — implemented and validated 2026-12-30 after ADR 0004 approval with all five recommended defaults
 - **Track:** C — Architecture/security (ADR 0004)
 - **Owner/date:** planning agent — 2026-12-30
 
@@ -15,19 +15,19 @@ ADR 0002/0003 built agent authentication and the user/role/effective-permission 
 
 ## Acceptance criteria
 
-- [ ] ADR 0004 approval questions are answered/recorded before implementation begins.
-- [ ] Migration `0016` adds nullable normalized `email` on `app_user` with a per-tenant case-insensitive partial unique index, plus `user_password` and `user_session` tables with composite tenant FKs, indexes, checks, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and the standard tenant-only `tenant_isolation` policy (no RLS predicate beyond tenant id); migration is forward-only.
-- [ ] `@wikern/identity` (sole writer) exposes email validation/normalization and `UserEmailConflictError`, `setUserPassword`/password verification using Node `crypto.scrypt` with encoded parameters/salt and `timingSafeEqual`, `createUserSession`, `authenticateUserSession`, `revokeUserSession`, `revokeUserSessions`, session token `format`/`parse` helpers (`wikern_usr_v1_<tenant-uuid>_<secret>`), and necessary errors; only SHA-256 session digests are stored; unknown tenant/email/no-password/wrong-password follow a uniform dummy-verify failure path.
-- [ ] Password set/change upserts the verifier, revokes all active sessions for that user in the same transaction, and writes audit events without password/hash/token leakage; user creation accepts optional validated email and audits; session creation/login-success and logout are audited; existing idempotent/no-epoch-bump semantics are preserved (session creation/revocation does not bump `authorization_epoch`).
-- [ ] Worker CLI preserves `identity:user:create --tenant --name`, optionally supports `--email` + `--password-stdin` together for login-capable users, and adds `identity:user:set-password --tenant --user-id --password-stdin`; passwords are read from stdin, never argv/env/logs; root/worker scripts updated.
-- [ ] HTTP contract/auth supports `IdempotencyMode` `'not-required'` (no key requirement or replay storage) and `AuthorizationRule` `'authenticated'` (valid principal required, handler may narrow type); existing contract checks/tests remain valid.
-- [ ] `POST /api/v1/auth/login` is public, validates `{ tenantId, email, password }`, returns `{ token, expiresAt, user: { id, name, email } }`, uses the uniform standard `401 unauthenticated` for invalid credentials/unknown tenant, a dedicated `auth` rate-limit bucket keyed by peer address, `idempotency: 'not-required'`, and never logs/persists/stores tokens or passwords.
-- [ ] `POST /api/v1/auth/logout` requires an authenticated user session (agent credentials get standard `403 forbidden`), revokes only the caller's session idempotently, returns a documented no-content response, is `natural` idempotency, and audits `user.logout`.
-- [ ] `apps/api/src/auth.ts` dispatches bearer tokens by prefix, authenticates user sessions inside `withTenant`, adds a `user_session` request principal (`actorType: 'user'`, `sessionId`, `authorizationEpoch`, `permissions`), resolves effective permissions via `resolveEffectivePermissionSet({ kind: 'user', userId })`, applies the same action check for agent and session principals, preserves `401`/`403` shapes, expiry/revocation checks, conflicting tenant-header rejection, per-request re-resolution with no cache, and unchanged gated dev fallback.
-- [ ] User-session wiki writes attribute to `author_type: 'human'` / `author_id: userId` and audit actor type `user`; agent-credential/default attribution behavior remains unchanged; surface/loop changes stay within existing package edges.
-- [ ] MCP remains agent-`WIKERN_AGENT_TOKEN`-only; no new env vars, dependencies, package edges, role-model/ACL changes, admin API/UI, OIDC/SSO, cookies/CSRF, password reset/MFA, or dev-fallback removal.
-- [ ] Unit and integration tests cover password/session/token behavior, login/logout endpoints, uniform failures, rate limiting, role allow/deny and mid-session role changes, expiry/revocation/password-change invalidation, cross-tenant isolation, RLS conformance, CLI `--password-stdin`, and wiki human attribution; existing auth/roles/MCP/contract/wiki suites still pass.
-- [ ] README/PRD/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PROJECT_CONTEXT, ADR 0002/0003/0004 + index, runbook reachability labels, STORY-0009, and `.ai` state/metrics/review updated honestly; local commit only, no push without approval.
+- [x] ADR 0004 approval questions are answered/recorded before implementation begins.
+- [x] Migration `0016` adds nullable normalized `email` on `app_user` with a per-tenant case-insensitive partial unique index, plus `user_password` and `user_session` tables with composite tenant FKs, indexes, checks, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and the standard tenant-only `tenant_isolation` policy (no RLS predicate beyond tenant id); migration is forward-only.
+- [x] `@wikern/identity` (sole writer) exposes email validation/normalization and `UserEmailConflictError`, `setUserPassword`/password verification using Node `crypto.scrypt` with encoded parameters/salt and `timingSafeEqual`, `createUserSession`, `authenticateUserSession`, `revokeUserSession`, `revokeUserSessions`, session token `format`/`parse` helpers (`wikern_usr_v1_<tenant-uuid>_<secret>`), and necessary errors; only SHA-256 session digests are stored; unknown tenant/email/no-password/wrong-password follow a uniform dummy-verify failure path.
+- [x] Password set/change upserts the verifier, revokes all active sessions for that user in the same transaction, and writes audit events without password/hash/token leakage; user creation accepts optional validated email and audits; session creation/login-success and logout are audited; existing idempotent/no-epoch-bump semantics are preserved (session creation/revocation does not bump `authorization_epoch`).
+- [x] Worker CLI preserves `identity:user:create --tenant --name`, optionally supports `--email` + `--password-stdin` together for login-capable users, and adds `identity:user:set-password --tenant --user-id --password-stdin`; passwords are read from stdin, never argv/env/logs; root/worker scripts updated.
+- [x] HTTP contract/auth supports `IdempotencyMode` `'not-required'` (no key requirement or replay storage) and `AuthorizationRule` `'authenticated'` (valid principal required, handler may narrow type); existing contract checks/tests remain valid.
+- [x] `POST /api/v1/auth/login` is public, validates `{ tenantId, email, password }`, returns `{ token, expiresAt, user: { id, name, email } }`, uses the uniform standard `401 unauthenticated` for invalid credentials/unknown tenant, a dedicated `auth` rate-limit bucket keyed by peer address, `idempotency: 'not-required'`, and never logs/persists/stores tokens or passwords.
+- [x] `POST /api/v1/auth/logout` requires an authenticated user session (agent credentials get standard `403 forbidden`), revokes only the caller's session idempotently, returns a documented no-content response, is `natural` idempotency, and audits `user.logout`.
+- [x] `apps/api/src/auth.ts` dispatches bearer tokens by prefix, authenticates user sessions inside `withTenant`, adds a `user_session` request principal (`actorType: 'user'`, `sessionId`, `authorizationEpoch`, `permissions`), resolves effective permissions via `resolveEffectivePermissionSet({ kind: 'user', userId })`, applies the same action check for agent and session principals, preserves `401`/`403` shapes, expiry/revocation checks, conflicting tenant-header rejection, per-request re-resolution with no cache, and unchanged gated dev fallback.
+- [x] User-session wiki writes attribute to `author_type: 'human'` / `author_id: userId` and audit actor type `user`; agent-credential/default attribution behavior remains unchanged; surface/loop changes stay within existing package edges.
+- [x] MCP remains agent-`WIKERN_AGENT_TOKEN`-only; no new env vars, dependencies, package edges, role-model/ACL changes, admin API/UI, OIDC/SSO, cookies/CSRF, password reset/MFA, or dev-fallback removal.
+- [x] Unit and integration tests cover password/session/token behavior, login/logout endpoints, uniform failures, rate limiting, role allow/deny and mid-session role changes, expiry/revocation/password-change invalidation, cross-tenant isolation, RLS conformance, CLI `--password-stdin`, and wiki human attribution; existing auth/roles/MCP/contract/wiki suites still pass.
+- [x] README/PRD/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PROJECT_CONTEXT, ADR 0002/0003/0004 + index, runbook reachability labels, STORY-0009, and `.ai` state/metrics/review updated honestly; local commit only, no push without approval.
 
 ## Scope
 
@@ -76,12 +76,12 @@ ADR 0002/0003 built agent authentication and the user/role/effective-permission 
 
 ## Definition of done
 
-- [ ] Acceptance criteria verified with evidence
-- [ ] Tests added/updated, no tests weakened
-- [ ] `pnpm verify` passes (and required integration tests)
-- [ ] `docs/CODE_MAP.md`/ADR/docs/runbooks updated if structure/decisions changed
-- [ ] `.ai/CURRENT_TASK.md`, `.ai/STATE.md`, `.ai/METRICS.md`, `.ai/REVIEW.md` updated
-- [ ] No secrets/unrelated changes; no push/release without approval
+- [x] Acceptance criteria verified with evidence
+- [x] Tests added/updated, no tests weakened
+- [x] `pnpm verify` passes (and required integration tests)
+- [x] `docs/CODE_MAP.md`/ADR/docs/runbooks updated if structure/decisions changed
+- [x] `.ai/CURRENT_TASK.md`, `.ai/STATE.md`, `.ai/METRICS.md`, `.ai/REVIEW.md` updated
+- [x] No secrets/unrelated changes; no push/release without approval
 
 ## Risks and dependencies
 
@@ -94,3 +94,9 @@ ADR 0002/0003 built agent authentication and the user/role/effective-permission 
 ## Decisions and validation notes
 
 - 2026-12-30: ADR 0004 drafted as Proposed and STORY-0009 opened as Draft blocked on ADR approval. No application code, migration, tests, or behavior changed.
+- 2026-12-30: Maintainer approved ADR 0004 with all five recommended defaults ("commit, push and continue with development"). Implementation proceeded; planning draft was committed and pushed (`b2e23bb`).
+- 2026-12-30: Implemented migration `0016` (`app_user.email` + canonical check + per-tenant partial unique index, `user_password`, `user_session`), `@wikern/identity` password/session APIs and errors, contract modes `'not-required'`/`'authenticated'` + IP-keyed `auth` bucket, HTTP login/logout, bearer prefix dispatch and user-session principal, human wiki actor attribution, CLI `--password-stdin`/`user:set-password`, root/worker scripts.
+- 2026-12-30: Logout ambiguity resolved before tests: identity `revokeUserSession` is idempotent (existing revoked row returned without re-audit), while replaying logout over HTTP with a revoked/expired token fails authentication with standard `401 unauthenticated`; agent credentials receive `403 forbidden`. ADR updated accordingly.
+- 2026-12-30: Fixed during implementation/tests: session revocation SQL now filters explicit `tenant_id` parameters (avoiding unused-parameter/type error); login maps schema-valid-but-non-RFC-4122 UUIDs/`TenantContextError` to standard `400 invalid_request`; logout maps a concurrently vanished session to `401`; unit test fixture avoids a literal credential-shaped string.
+- 2026-12-30 validation: migration `0016` applied locally (16/16, total 16 migrations); `pnpm verify` passed: architecture check (16 modules, 27 migration tables tenant-scoped with forced RLS/policies), typecheck, **247 unit tests passed (0 failed)** (includes 8 new `tests/unit/user-auth.test.ts`). Compose-network integration via `node:24-alpine` on `wikern_default`: `user-auth` (6) + `auth` + `roles` + `api-contract` + `wiki-api` + `wiki-loop` + `rate-limit` + `mcp-auth` + `tenant-isolation` — **70 passed, 0 failed**. Full `pnpm test:integration` not run (environment limitations: unavailable `minio/mc` image and `local-environment` requiring Docker CLI in the test container).
+- Remaining gaps stay explicit in README/PRD/ARCHITECTURE/runbooks: OIDC/SSO, password reset/MFA, self-registration, browser cookie/CSRF UI, role/user admin API/UI, MCP user sessions, per-resource ACLs, classification filters, role hierarchy, permission caching/projections, credential rotation/admin API, and removing gated dev fallbacks.

@@ -68,12 +68,42 @@ export interface IngestWikiSourceResult extends IngestSourceResult {
   readonly source: Source;
 }
 
+/** Who a wiki write is attributed to. Surfaces pass user actors for human sessions. */
+export interface WikiActor {
+  readonly type: 'agent' | 'human';
+  readonly id: string;
+}
+
+export interface WikiActorInput {
+  /** Preferred explicit actor. When absent, existing `agentId`/default-agent behavior applies. */
+  readonly actor?: WikiActor;
+  /** Backward-compatible agent actor id. Ignored when `actor` is provided. */
+  readonly agentId?: string;
+}
+
 function assertAgentId(agentId: string | undefined): string {
   const id = agentId ?? DEFAULT_AGENT_ID;
   if (!UUID_RE.test(id)) {
     throw new InvalidWikiInputError('agentId must be a well-formed UUID');
   }
   return id;
+}
+
+function resolveActor(input: WikiActorInput): WikiActor {
+  if (input.actor !== undefined) {
+    if (input.actor.type !== 'agent' && input.actor.type !== 'human') {
+      throw new InvalidWikiInputError('actor.type must be "agent" or "human"');
+    }
+    if (typeof input.actor.id !== 'string' || !UUID_RE.test(input.actor.id)) {
+      throw new InvalidWikiInputError('actor.id must be a well-formed UUID');
+    }
+    return { type: input.actor.type, id: input.actor.id };
+  }
+  return { type: 'agent', id: assertAgentId(input.agentId) };
+}
+
+function auditActor(actor: WikiActor): { actorType: 'agent' | 'user'; actorId: string } {
+  return { actorType: actor.type === 'human' ? 'user' : 'agent', actorId: actor.id };
 }
 
 function assertSlug(slug: string): void {
@@ -85,26 +115,25 @@ function assertSlug(slug: string): void {
 }
 
 /**
- * Store a raw source, attributing the audit entry to the acting agent.
+ * Store a raw source, attributing the audit entry to the acting actor.
  * Thin alias over @wikern/ingestion so surfaces have one entry point.
  */
 export async function ingestWikiSource(
   uow: UnitOfWork,
-  input: IngestSourceInput & { agentId?: string },
+  input: Omit<IngestSourceInput, 'actor'> & WikiActorInput,
 ): Promise<IngestWikiSourceResult> {
-  const actorId = assertAgentId(input.agentId);
-  const { agentId: _agentId, ...sourceInput } = input;
+  const actor = resolveActor(input);
+  const { agentId: _agentId, actor: _actor, ...sourceInput } = input;
   return ingestSource(uow, {
     ...sourceInput,
-    actor: { type: 'agent', id: actorId },
+    actor: { type: actor.type, id: actor.id },
   });
 }
 
-export interface UpdateWikiInput {
+export interface UpdateWikiInput extends WikiActorInput {
   readonly sourceId: string;
   /** Target page slug. Defaults to a slug derived from the source title. */
   readonly slug?: string;
-  readonly agentId?: string;
   readonly synthesizer?: WikiSynthesizer;
 }
 
@@ -140,7 +169,7 @@ export async function updateWikiFromSource(
   uow: UnitOfWork,
   input: UpdateWikiInput,
 ): Promise<UpdateWikiResult> {
-  const agentId = assertAgentId(input.agentId);
+  const actor = resolveActor(input);
   if (input.slug !== undefined) assertSlug(input.slug);
 
   const source = await readSource(uow, input.sourceId);
@@ -188,7 +217,8 @@ export async function updateWikiFromSource(
   });
 
   const finalSlug = existing === null ? requestedSlug : existing.slug;
-  const author = { type: 'agent' as const, id: agentId };
+  const author = { type: actor.type, id: actor.id };
+  const auditAttribution = auditActor(actor);
 
   let page: PageVersion;
   let created = false;
@@ -204,8 +234,7 @@ export async function updateWikiFromSource(
     created = true;
     updated = true;
     await audit(uow, {
-      actorType: 'agent',
-      actorId: agentId,
+      ...auditAttribution,
       action: 'page.created',
       resourceType: 'page',
       resourceId: page.pageId,
@@ -224,8 +253,7 @@ export async function updateWikiFromSource(
     updated = page.versionId !== existing.versionId;
     if (updated) {
       await audit(uow, {
-        actorType: 'agent',
-        actorId: agentId,
+        ...auditAttribution,
         action: 'page.updated',
         resourceType: 'page',
         resourceId: page.pageId,
@@ -359,13 +387,12 @@ export async function queryWiki(
   };
 }
 
-export interface SaveDiscoveryInput {
+export interface SaveDiscoveryInput extends WikiActorInput {
   readonly slug: string;
   readonly title: string;
   readonly body: string;
   /** Required when the slug already exists; pass the versionId that was read. */
   readonly expectedVersionId?: string;
-  readonly agentId?: string;
 }
 
 export interface SaveDiscoveryResult {
@@ -385,9 +412,10 @@ export async function saveDiscovery(
   uow: UnitOfWork,
   input: SaveDiscoveryInput,
 ): Promise<SaveDiscoveryResult> {
-  const agentId = assertAgentId(input.agentId);
+  const actor = resolveActor(input);
   assertSlug(input.slug);
-  const author = { type: 'agent' as const, id: agentId };
+  const author = { type: actor.type, id: actor.id };
+  const auditAttribution = auditActor(actor);
 
   let existing: PageVersion | null = null;
   try {
@@ -409,8 +437,7 @@ export async function saveDiscovery(
       author,
     });
     await audit(uow, {
-      actorType: 'agent',
-      actorId: agentId,
+      ...auditAttribution,
       action: 'page.created',
       resourceType: 'page',
       resourceId: page.pageId,
@@ -437,8 +464,7 @@ export async function saveDiscovery(
   const updated = page.versionId !== existing.versionId;
   if (updated) {
     await audit(uow, {
-      actorType: 'agent',
-      actorId: agentId,
+      ...auditAttribution,
       action: 'page.updated',
       resourceType: 'page',
       resourceId: page.pageId,

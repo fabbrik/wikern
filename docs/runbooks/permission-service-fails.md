@@ -4,12 +4,13 @@
 
 **Specification of intended behaviour, not operational guidance.**
 
-**Current partial state (ADR 0003/STORY-0008):** action-level authorization is resolved in-process
-inside each HTTP/MCP tenant transaction from tenant roles, role scopes, assignments, and credential
-scopes (no built-in roles, no caching). A lookup failure throws and denies access (HTTP 500
-`internal_error` / MCP `internal_error`), which fails closed but is not a separate service with its
-own readiness dependency or fault-injection seam. User login, per-resource filtering, and the
-observability described below are still absent.
+**Current partial state (ADR 0003/STORY-0008, ADR 0004/STORY-0009):** action-level authorization is
+resolved in-process inside each HTTP/MCP tenant transaction from tenant roles, role scopes,
+assignments, credential scopes, or a user session's role union (no built-in roles, no caching). A
+lookup failure throws and denies access (HTTP 500 `internal_error` / MCP `internal_error`), which
+fails closed but is not a separate service with its own readiness dependency or fault-injection seam.
+Admin-provisioned local password login and opaque HTTP user sessions now exist; per-resource
+filtering, OIDC/SSO, and the observability described below are still absent.
 
 ## The rule that makes this different from every other dependency
 
