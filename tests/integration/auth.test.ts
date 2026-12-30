@@ -17,16 +17,20 @@ import { TENANT_HEADER } from '../../apps/api/src/tenant-context.ts';
 import { IDEMPOTENCY_HEADER } from '../../apps/api/src/idempotency.ts';
 import { MemoryRateLimitStore, setRateLimitStore } from '../../apps/api/src/rate-limit.ts';
 import {
+  CredentialNotActiveError,
+  CredentialNotFoundError,
   InvalidCredentialError,
   InvalidIdentityInputError,
   authenticateCredential,
   createAgent,
+  getAuthorizationEpoch,
   hashCredentialSecret,
   issueCredential,
   listAgents,
   listCredentials,
   parseCredentialToken,
   revokeCredential,
+  rotateCredential,
 } from '../../packages/identity/src/index.ts';
 import { loadConfig, withTenant } from '../../packages/shared/src/index.ts';
 
@@ -247,6 +251,237 @@ test('identity package: issue, authenticate, expiry, revocation, and RLS isolati
   for (const expected of ['agent.created', 'credential.issued', 'credential.revoked']) {
     assert.ok(actions.has(expected), `missing ${expected}; got ${[...actions].join(', ')}`);
   }
+});
+
+test('credential rotation atomically replaces tokens, scopes, metadata, and audit entries', async () => {
+  const cliEnv = { ...env, WORKER_DATABASE_URL: WORKER_URL, NODE_ENV: 'test', LOG_LEVEL: 'error' };
+  const setup = await withTenant(pool, TENANT_A, async (uow) => {
+    const agent = await createAgent(uow, { name: `Rotation Agent ${Date.now()}` });
+    const issued = await issueCredential(uow, {
+      agentId: agent.id,
+      label: 'rotation-old',
+      scopes: ['wiki.page.read'],
+    });
+    return { agent, issued, epoch: await getAuthorizationEpoch(uow) };
+  });
+
+  const expiresAt = new Date(Date.now() + 3_600_000);
+  const direct = await withTenant(pool, TENANT_A, async (uow) => {
+    const rotated = await rotateCredential(uow, setup.issued.credential.id, {
+      label: 'rotation-new',
+      scopes: ['wiki.page.list', 'wiki.page.list'],
+      expiresAt,
+    });
+    return { rotated, epoch: await getAuthorizationEpoch(uow) };
+  });
+  const directCredential = direct.rotated.issued.credential;
+  assert.equal(direct.rotated.revoked.id, setup.issued.credential.id);
+  assert.ok(direct.rotated.revoked.revokedAt instanceof Date);
+  assert.notEqual(directCredential.id, setup.issued.credential.id);
+  assert.equal(directCredential.agentId, setup.agent.id);
+  assert.equal(directCredential.label, 'rotation-new');
+  assert.deepEqual(directCredential.scopes, ['wiki.page.list']);
+  assert.equal(directCredential.expiresAt?.toISOString(), expiresAt.toISOString());
+  assert.equal(direct.epoch, setup.epoch + 2, 'issue and revoke each bump the epoch');
+
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        authenticateCredential(uow, setup.issued.token),
+      ),
+    InvalidCredentialError,
+  );
+  const authenticated = await withTenant(pool, TENANT_A, (uow) =>
+    authenticateCredential(uow, direct.rotated.issued.token),
+  );
+  assert.deepEqual(authenticated, {
+    tenantId: TENANT_A,
+    agentId: setup.agent.id,
+    credentialId: directCredential.id,
+    scopes: ['wiki.page.list'],
+  });
+
+  const oldHttp = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(setup.issued.token),
+  });
+  assert.equal(oldHttp.statusCode, 401);
+  assertErrorShape(oldHttp.json(), 'unauthenticated');
+  const newHttp = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(direct.rotated.issued.token),
+  });
+  assert.equal(newHttp.statusCode, 200, newHttp.body);
+
+  // Rotating a revoked credential fails without issuing or bumping the epoch.
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        rotateCredential(uow, setup.issued.credential.id, {
+          label: 'rotation-again',
+          scopes: ['*'],
+        }),
+      ),
+    CredentialNotActiveError,
+  );
+  assert.equal(
+    await withTenant(pool, TENANT_A, (uow) => getAuthorizationEpoch(uow)),
+    direct.epoch,
+  );
+
+  // Tenant isolation and validation fail closed before creating anything.
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_B, (uow) =>
+        rotateCredential(uow, directCredential.id, { label: 'cross', scopes: ['*'] }),
+      ),
+    CredentialNotFoundError,
+  );
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        rotateCredential(uow, '018f3a1c-0000-7000-8000-ffffffffffff', {
+          label: 'unknown',
+          scopes: ['*'],
+        }),
+      ),
+    CredentialNotFoundError,
+  );
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        rotateCredential(uow, 'not-a-uuid', { label: 'bad', scopes: ['*'] }),
+      ),
+    InvalidIdentityInputError,
+  );
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        rotateCredential(uow, directCredential.id, { label: 'empty', scopes: [] }),
+      ),
+    InvalidIdentityInputError,
+  );
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        rotateCredential(uow, directCredential.id, {
+          label: 'bad-expiry',
+          scopes: ['wiki.page.list'],
+          expiresAt: new Date('invalid'),
+        }),
+      ),
+    InvalidIdentityInputError,
+  );
+
+  const { stdout } = await runFile(
+    process.execPath,
+    [
+      'apps/worker/src/identity-cli.ts',
+      'credential:rotate',
+      '--tenant',
+      TENANT_A,
+      '--credential',
+      directCredential.id,
+      '--label',
+      'rotation-cli',
+      '--scope',
+      'wiki.page.list',
+      '--expires-at',
+      expiresAt.toISOString(),
+    ],
+    { cwd: REPO_ROOT, env: cliEnv },
+  );
+  const rotatedOut = JSON.parse(stdout.trim()) as {
+    agentId: string;
+    previousCredentialId: string;
+    previousRevokedAt: string;
+    credentialId: string;
+    label: string;
+    scopes: string[];
+    expiresAt: string;
+    authorizationEpoch: number;
+    token: string;
+  };
+  assert.equal(rotatedOut.agentId, setup.agent.id);
+  assert.equal(rotatedOut.previousCredentialId, directCredential.id);
+  assert.ok(!Number.isNaN(Date.parse(rotatedOut.previousRevokedAt)));
+  assert.notEqual(rotatedOut.credentialId, directCredential.id);
+  assert.equal(rotatedOut.label, 'rotation-cli');
+  assert.deepEqual(rotatedOut.scopes, ['wiki.page.list']);
+  assert.equal(rotatedOut.expiresAt, expiresAt.toISOString());
+  assert.equal(rotatedOut.authorizationEpoch, direct.epoch + 2);
+  assert.match(rotatedOut.token, new RegExp(`^wikern_v1_${TENANT_A}_`));
+  assert.ok(!stdout.includes(setup.issued.token));
+  assert.ok(!stdout.includes(direct.rotated.issued.token));
+  const cliParts = parseCredentialToken(rotatedOut.token);
+  assert.ok(cliParts !== null);
+  assert.ok(!stdout.includes(hashCredentialSecret(cliParts.secret)));
+
+  const cliOld = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(direct.rotated.issued.token),
+  });
+  assert.equal(cliOld.statusCode, 401);
+  const cliNew = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(rotatedOut.token),
+  });
+  assert.equal(cliNew.statusCode, 200, cliNew.body);
+
+  const listed = await withTenant(pool, TENANT_A, (uow) => listCredentials(uow));
+  const byId = new Map(listed.map((credential) => [credential.id, credential]));
+  assert.ok(byId.get(setup.issued.credential.id)?.revokedAt instanceof Date);
+  assert.ok(byId.get(directCredential.id)?.revokedAt instanceof Date);
+  assert.equal(byId.get(rotatedOut.credentialId)?.revokedAt, null);
+  assert.deepEqual(byId.get(rotatedOut.credentialId)?.scopes, ['wiki.page.list']);
+
+  const auditRows = await worker.query<{ action: string; resource: string }>(
+    `SELECT payload->>'action' AS action, payload->>'resourceId' AS resource
+     FROM outbox
+     WHERE tenant_id = $1
+       AND kind = 'audit'
+       AND payload->>'resourceId' = ANY($2::text[]);`,
+    [TENANT_A, [setup.issued.credential.id, directCredential.id, rotatedOut.credentialId]],
+  );
+  const auditActions = new Set(auditRows.rows.map((row) => `${row.action}:${row.resource}`));
+  assert.ok(auditActions.has(`credential.revoked:${setup.issued.credential.id}`));
+  assert.ok(auditActions.has(`credential.issued:${directCredential.id}`));
+  assert.ok(auditActions.has(`credential.revoked:${directCredential.id}`));
+  assert.ok(auditActions.has(`credential.issued:${rotatedOut.credentialId}`));
+
+  const auditPayloads = await worker.query<{ payload: string }>(
+    `SELECT payload::text AS payload
+     FROM outbox
+     WHERE tenant_id = $1 AND kind = 'audit' AND payload->>'resourceId' = $2;`,
+    [TENANT_A, rotatedOut.credentialId],
+  );
+  assert.equal(auditPayloads.rows.length, 1);
+  assert.ok(!auditPayloads.rows[0]?.payload.includes(rotatedOut.token));
+
+  await assert.rejects(
+    () =>
+      runFile(
+        process.execPath,
+        [
+          'apps/worker/src/identity-cli.ts',
+          'credential:rotate',
+          '--tenant',
+          TENANT_A,
+          '--credential',
+          directCredential.id,
+          '--label',
+          'rotation-revoked',
+          '--scope',
+          'wiki.page.list',
+        ],
+        { cwd: REPO_ROOT, env: cliEnv },
+      ),
+    /revoked and cannot be rotated/,
+  );
 });
 
 test('HTTP bearer auth: loop attribution, tenant isolation, invalid/revoked/expired denial', async () => {

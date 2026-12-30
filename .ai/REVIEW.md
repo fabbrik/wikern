@@ -152,6 +152,18 @@
 - **Follow-ups:** Commit locally; do not push without approval.
 
 
+## 2026-12-30 — STORY-0013 credential rotation CLI
+
+- **Scope:** `packages/identity/src/internal/credentials.ts` (`rotateCredential`, `CredentialNotActiveError`, types), `packages/identity/src/index.ts`, `apps/worker/src/identity-cli.ts` (`credential:rotate`), root/worker scripts, `tests/integration/auth.test.ts`, README/docs/story/state/metrics.
+- **Reviewer:** Same-session review against ADR 0002 and story acceptance criteria; independent model review not used.
+- **Acceptance check:** Rotation locks tenant-scoped target with `FOR UPDATE`, rejects unknown/cross-tenant/revoked targets without side effects, issues replacement and revokes old in one `withTenant` transaction preserving existing validate/audit/epoch behavior; CLI prints new token once and omits old token/hashes; tests cover direct/CLI/HTTP acceptance and denial, scope/expiry/label updates, epoch +2 bump, audit entries, listings, validation, revoked/cross-tenant rejection, no token/hash leakage, and re-rotation rejection; no schema/dependency/env/edge/HTTP/MCP change.
+- **Findings:** No blocking or high-severity defects found.
+  - Behavior note: rotation bumps `authorization_epoch` twice (once for issue, once for revoke) by composing existing operations; monotonic and safe, documented in story.
+  - Low risk: expired-but-unrevoked credentials can be rotated (replacement issued while old revoked); intentional so operators can replace expired tokens.
+  - Test note: initial test asserted rejection when rotating the newly active credential; corrected to target the revoked previous credential. `auth` integration 6/6 and expanded 9-suite 75/75 passed.
+- **Validation evidence:** `pnpm verify` passed (architecture check, typecheck, 247 unit tests, 0 failures); Compose-network `auth` 6/6 and expanded 9-suite 75/75 passed; full `pnpm test:integration` not run (existing `minio/mc` and Docker-CLI-in-container limitations).
+- **Follow-ups:** Committed locally; do not push without approval.
+
 ## 2026-12-30 — STORY-0012 role assignment inspection CLI
 
 - **Scope:** `packages/identity/src/{index,internal/roles}.ts`, `apps/worker/src/identity-cli.ts`, root/worker manifests, `tests/integration/roles.test.ts`, README/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PRD/PROJECT_CONTEXT/ADR 0003/adr index/stories/STORY-0012/`.ai`.

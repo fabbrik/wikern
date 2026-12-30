@@ -19,6 +19,7 @@ export {
   listCredentials,
   authenticateCredential,
   revokeCredential,
+  rotateCredential,
   parseCredentialToken,
   formatCredentialToken,
   hashCredentialSecret,
@@ -27,6 +28,7 @@ export {
   InvalidIdentityInputError,
   AgentNotFoundError,
   CredentialNotFoundError,
+  CredentialNotActiveError,
   CREDENTIAL_TOKEN_PREFIX,
   CREDENTIAL_TOKEN_VERSION,
   type Agent,
@@ -35,6 +37,8 @@ export {
   type AuthenticatedAgent,
   type CredentialTokenParts,
   type IssueCredentialInput,
+  type RotateCredentialInput,
+  type RotatedCredential,
   type AuthenticateOptions,
 } from './internal/credentials.ts';
 

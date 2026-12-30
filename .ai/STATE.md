@@ -3,11 +3,11 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last pushed baseline:** `5a21f1b` (STORY-0011; prior pushed `6c8482e` STORY-0010, `d38f5da` STORY-0009, `b2e23bb` ADR 0004 planning draft, `46479ef` STORY-0008, `4e2c059` STORY-0007, `9f94fc9` STORY-0006, `3074d67` bearer auth, `3611671` rename, `813203a` framework; feature baseline `4ba7d64`). Do not push further without explicit approval.
+- **Last pushed baseline:** `bcb92e8` (STORY-0012; prior pushed `5a21f1b` STORY-0011, `6c8482e` STORY-0010, `d38f5da` STORY-0009, `b2e23bb` ADR 0004 planning draft, `46479ef` STORY-0008, `4e2c059` STORY-0007, `9f94fc9` STORY-0006, `3074d67` bearer auth, `3611671` rename, `813203a` framework; feature baseline `4ba7d64`). Do not push further without explicit approval.
 - **Framework installation:** completed and committed/pushed with setup (`813203a`).
-- **Latest slice (local commit on `main`, not pushed):** STORY-0012 — role assignment inspection CLI — read-only `listRoleAssignments` with role names and tenant isolation, worker CLI `role:assignment:list`, integration coverage for direct/CLI listing/removal/tenant isolation.
-- **Current stage (implemented, validated, committed locally):** STORY-0012 completed within ADR 0003; STORY-0011 and earlier remain complete. Full HTTP user login/sessions and local CLI identity administration/inspection exist; MCP remains agent-credential-only. OIDC/SSO, password reset/MFA, browser cookie/UI, role admin API/UI, credential rotation, per-resource ACLs, and permission caching remain future work.
-- **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool effective-permission checks + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth and user password login/opaque session auth with effective-permission authorization (admin-provisioned users/roles/assignments, CLI role scope updates/unassignment/listing/assignment-listing, metadata-only agent/credential/session inspection and admin session revocation, tenant authorization epoch, 12h sessions) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass permissions locally; OIDC/SSO, MCP user sessions, role admin API/UI, per-resource ACLs, permission caches future).
+- **Latest slice (committed locally on `main`, not pushed):** STORY-0013 — credential rotation CLI — atomic tenant-scoped `rotateCredential` (locked target, replacement issue + old revoke in one transaction with existing audit/epoch semantics), `CredentialNotActiveError`, worker CLI `credential:rotate`, integration coverage for direct/CLI/HTTP behavior, isolation, validation, listings, and no token leakage.
+- **Current stage (implemented, validated):** STORY-0013 completed within ADR 0002; STORY-0012 and earlier remain complete/pushed. Full HTTP user login/sessions and local CLI identity administration/inspection/rotation exist; MCP remains agent-credential-only. OIDC/SSO, password reset/MFA, browser cookie/UI, role/credential admin HTTP API/UI, per-resource ACLs, and permission caching remain future work.
+- **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool effective-permission checks + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth and user password login/opaque session auth with effective-permission authorization (admin-provisioned users/roles/assignments, CLI role scope updates/unassignment/listing/assignment-listing, metadata-only agent/credential/session inspection, atomic CLI credential rotation, admin session revocation, tenant authorization epoch, 12h sessions) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass permissions locally; OIDC/SSO, MCP user sessions, admin HTTP API/UI, per-resource ACLs, permission caches future).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -229,11 +229,23 @@
 - Compose-network integration via `node:24-alpine` on `wikern_default`: `roles` **6/6 passed**; expanded 9-suite targeted run (**74/74 passed**).
 - No migration added or applied; full `pnpm test:integration` remains blocked by the `minio/mc` image and Docker-CLI-in-container `local-environment` limitations.
 
+## Decisions made (2026-12-30 STORY-0013 credential rotation CLI)
+
+- Added `@wikern/identity` `rotateCredential(uow, credentialId, { label, scopes, expiresAt? })` plus `RotateCredentialInput`/`RotatedCredential` and `CredentialNotActiveError`. It validates the credential id, locks the tenant-scoped credential row with `FOR UPDATE`, rejects unknown/cross-tenant credentials (`CredentialNotFoundError`) and already-revoked targets (`CredentialNotActiveError`) without issuing, then calls existing `issueCredential` + `revokeCredential` in the same tenant transaction (preserving `credential.issued`/`credential.revoked` audit entries and monotonic epoch bumps; failure rolls back both).
+- Worker CLI adds `credential:rotate --tenant --credential --label --scope [--expires-at]` with root/worker scripts, returning agent id, previous credential id/revocation timestamp, new credential metadata, authorization epoch, and the new token once. Old token plaintext and hashes are not printed or stored.
+- No schema, dependency, env var, package edge, HTTP/MCP, or authorization-semantics change.
+
+## Validation (STORY-0013)
+
+- `pnpm verify` passed: architecture check (16 modules, 27 migration tables with forced RLS/policies), typecheck, **247 unit tests passed (0 failed)**.
+- Compose-network integration via `node:24-alpine` on `wikern_default`: `auth` **6/6 passed**; expanded 9-suite targeted run (`user-auth`, `auth`, `roles`, `api-contract`, `wiki-api`, `wiki-loop`, `rate-limit`, `mcp-auth`, `tenant-isolation`) **75/75 passed**.
+- No migration added or applied; full `pnpm test:integration` remains blocked by the `minio/mc` image and Docker-CLI-in-container `local-environment` limitations.
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 through STORY-0012, project rename, framework install, and ADR 0004 planning draft are committed; STORY-0011 is pushed as `5a21f1b`. STORY-0012 is committed locally on `main` and not pushed (no push without explicit approval).
-- OIDC/SSO, MFA, email verification, password reset, self-registration, browser cookie/CSRF UI, MCP user sessions, role hierarchies, role admin API/UI, per-resource ACLs/spaces/collections, permission caching/materialized projections/projection fencing, `UnitOfWork` permission widening, credential rotation/admin API, and removing the gated dev fallback remain unimplemented. Gated dev fallbacks (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypass permission checks locally. Preview must not be exposed publicly until full identity exists.
+- STORY-0001 through STORY-0012, project rename, framework install, and ADR 0004 planning draft are committed; STORY-0012 is pushed as `bcb92e8`. STORY-0013 is completed/validated and committed locally on `main`; do not push without explicit approval.
+- OIDC/SSO, MFA, email verification, password reset, self-registration, browser cookie/CSRF UI, MCP user sessions, role hierarchies, role/credential admin HTTP API/UI, per-resource ACLs/spaces/collections, permission caching/materialized projections/projection fencing, `UnitOfWork` permission widening, user deletion/disable, and removing the gated dev fallback remain unimplemented. Gated dev fallbacks (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypass permission checks locally. Preview must not be exposed publicly until full identity exists.
 - `CONTROL_STATUS.audit` remains unenforced (audit calls are handler/domain conventions pending enforcement design).
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
 - Existing product gaps remain as documented in README/docs/PRD (LLM synthesis, embeddings, UI, framework adapters, maintenance workflows).
@@ -244,4 +256,4 @@
 
 ## Next action
 
-Pushing STORY-0012 requires explicit maintainer approval. Next candidates require scoping/approval: OIDC/SSO, password reset/MFA, browser UI/cookie sessions, MCP user sessions, role/credential admin HTTP API/UI (Track C decision), per-resource ACLs, permission caching/projection fencing, credential rotation, or product roadmap work (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity lands.
+Pushing STORY-0013 requires explicit maintainer approval. Next candidates require scoping/approval: OIDC/SSO, password reset/MFA, browser UI/cookie sessions, MCP user sessions, role/credential admin HTTP API/UI (Track C decision), per-resource ACLs, permission caching/projection fencing, or product roadmap work (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity lands.

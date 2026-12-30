@@ -16,6 +16,7 @@
     "db:migrate": "node migrations/run.ts",
     "identity:issue": "node apps/worker/src/identity-cli.ts issue",
     "identity:revoke": "node apps/worker/src/identity-cli.ts revoke",
+    "identity:credential:rotate": "node apps/worker/src/identity-cli.ts credential:rotate",
     "identity:agent:list": "node apps/worker/src/identity-cli.ts agent:list",
     "identity:credential:list": "node apps/worker/src/identity-cli.ts credential:list",
     "typecheck": "tsc --noEmit",

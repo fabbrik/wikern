@@ -6,6 +6,7 @@
  *   pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:issue -- --tenant <uuid> --agent-id <uuid> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:revoke -- --tenant <uuid> --credential <uuid>
+ *   pnpm identity:credential:rotate -- --tenant <uuid> --credential <uuid> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:agent:list -- --tenant <uuid>
  *   pnpm identity:credential:list -- --tenant <uuid>
  *   pnpm identity:role:create -- --tenant <uuid> --name <name> --scope <scopes>
@@ -55,6 +56,7 @@ import {
   removeRoleFromUser,
   revokeCredential,
   revokeUserSessions,
+  rotateCredential,
   setRoleScopes,
   setUserPassword,
 } from '@wikern/identity';
@@ -122,6 +124,7 @@ function parseScopeFlag(flags: Map<string, string>): string[] {
 const COMMANDS = new Set([
   'issue',
   'revoke',
+  'credential:rotate',
   'agent:list',
   'credential:list',
   'role:create',
@@ -141,7 +144,7 @@ async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (command === undefined || !COMMANDS.has(command)) {
     throw new Error(
-      'command must be one of "issue", "revoke", "agent:list", "credential:list", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "role:assignment:list", "user:create", "user:set-password", "user:list", "user:session:list", or "user:session:revoke"',
+      'command must be one of "issue", "revoke", "credential:rotate", "agent:list", "credential:list", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "role:assignment:list", "user:create", "user:set-password", "user:list", "user:session:list", or "user:session:revoke"',
     );
   }
   const flags = parseFlags(rest);
@@ -492,6 +495,46 @@ async function main(): Promise<void> {
           userId: updated.userId,
           updatedAt: updated.updatedAt.toISOString(),
           revokedSessions: updated.revokedSessions,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'credential:rotate') {
+      rejectUnknown(flags, ['tenant', 'credential', 'label', 'scope', 'expires-at']);
+      const tenantId = required(flags, 'tenant');
+      const credentialId = required(flags, 'credential');
+      const label = required(flags, 'label');
+      const scopes = parseScopeFlag(flags);
+      const expiresRaw = flags.get('expires-at');
+      let expiresAt: Date | undefined;
+      if (expiresRaw !== undefined) {
+        expiresAt = new Date(expiresRaw);
+        if (Number.isNaN(expiresAt.getTime())) throw new Error('--expires-at must be a valid ISO date');
+      }
+
+      const result = await withTenant(pool, tenantId, async (uow) => {
+        const rotated = await rotateCredential(uow, credentialId, {
+          label,
+          scopes,
+          ...(expiresAt !== undefined ? { expiresAt } : {}),
+        });
+        const authorizationEpoch = await getAuthorizationEpoch(uow);
+        return { rotated, authorizationEpoch };
+      });
+      console.log(
+        JSON.stringify({
+          tenantId,
+          agentId: result.rotated.issued.credential.agentId,
+          previousCredentialId: result.rotated.revoked.id,
+          previousRevokedAt: result.rotated.revoked.revokedAt?.toISOString() ?? null,
+          credentialId: result.rotated.issued.credential.id,
+          label: result.rotated.issued.credential.label,
+          scopes: result.rotated.issued.credential.scopes,
+          expiresAt: result.rotated.issued.credential.expiresAt?.toISOString() ?? null,
+          authorizationEpoch: result.authorizationEpoch,
+          // Shown once; never stored in plaintext or logged by the API.
+          token: result.rotated.issued.token,
         }),
       );
       return;

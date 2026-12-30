@@ -53,6 +53,17 @@ export class CredentialNotFoundError extends Error {
   }
 }
 
+export class CredentialNotActiveError extends Error {
+  readonly code = 'credential_not_active' as const;
+  readonly ref: string;
+
+  constructor(ref: string) {
+    super(`credential is revoked and cannot be rotated: ${ref}`);
+    this.name = 'CredentialNotActiveError';
+    this.ref = ref;
+  }
+}
+
 export interface Agent {
   readonly id: string;
   readonly tenantId: string;
@@ -94,6 +105,19 @@ export interface IssueCredentialInput {
   readonly label: string;
   readonly scopes: readonly string[];
   readonly expiresAt?: Date;
+}
+
+export interface RotateCredentialInput {
+  readonly label: string;
+  readonly scopes: readonly string[];
+  readonly expiresAt?: Date;
+}
+
+export interface RotatedCredential {
+  /** The previously active credential, now revoked. */
+  readonly revoked: AgentCredential;
+  /** The replacement credential; its plaintext token is shown once. */
+  readonly issued: IssuedCredential;
 }
 
 export interface AuthenticateOptions {
@@ -399,6 +423,49 @@ export async function revokeCredential(
   });
 
   return toCredential(row);
+}
+
+const SELECT_CREDENTIAL_FOR_UPDATE_SQL = `
+  SELECT id, agent_id, revoked_at
+  FROM agent_credential
+  WHERE id = $1 AND tenant_id = $2
+  FOR UPDATE;
+`;
+
+/**
+ * Atomically replace an active credential with a new one for the same agent.
+ * The target row is locked before issuing the replacement so concurrent
+ * rotations cannot both succeed; the old credential is revoked and the new
+ * credential is issued in the caller's transaction (including their audit
+ * entries and epoch bumps). Rotating an unknown, cross-tenant, or already
+ * revoked credential fails without issuing anything.
+ */
+export async function rotateCredential(
+  uow: UnitOfWork,
+  credentialId: string,
+  input: RotateCredentialInput,
+): Promise<RotatedCredential> {
+  if (typeof credentialId !== 'string' || !UUID_RE.test(credentialId)) {
+    throw new InvalidIdentityInputError('credentialId must be a well-formed UUID');
+  }
+
+  const found = (await uow.client.query(SELECT_CREDENTIAL_FOR_UPDATE_SQL, [
+    credentialId,
+    uow.tenantId,
+  ])) as { rows: Array<{ id: string; agent_id: string; revoked_at: Date | null }> };
+  const existing = found.rows[0];
+  if (existing === undefined) throw new CredentialNotFoundError(credentialId);
+  if (existing.revoked_at !== null) throw new CredentialNotActiveError(credentialId);
+
+  const issued = await issueCredential(uow, {
+    agentId: existing.agent_id,
+    label: input.label,
+    scopes: input.scopes,
+    ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+  });
+  const revoked = await revokeCredential(uow, credentialId);
+
+  return { revoked, issued };
 }
 
 export { CREDENTIAL_TOKEN_VERSION };

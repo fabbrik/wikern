@@ -7,6 +7,7 @@
     "start": "node src/main.ts",
     "identity:issue": "node src/identity-cli.ts issue",
     "identity:revoke": "node src/identity-cli.ts revoke",
+    "identity:credential:rotate": "node src/identity-cli.ts credential:rotate",
     "identity:agent:list": "node src/identity-cli.ts agent:list",
     "identity:credential:list": "node src/identity-cli.ts credential:list",
     "identity:role:create": "node src/identity-cli.ts role:create",

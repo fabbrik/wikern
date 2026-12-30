@@ -53,7 +53,7 @@ One forward migration (`0016`) with all new tables using `ENABLE` + `FORCE ROW L
 ### 5. Explicit non-goals
 
 - No OIDC/SSO, MFA, email verification, password reset/forgot-password, self-registration, or browser cookies/CSRF sessions.
-- No user/role/credential admin HTTP API or UI (CLI only), no credential rotation/admin API, no MCP user-session support (MCP remains agent credential only).
+- No user/role/credential admin HTTP API or UI (CLI only, including CLI credential rotation added by STORY-0013), no MCP user-session support (MCP remains agent credential only).
 - No per-resource ACLs/spaces/collections, classification filters, role hierarchy, permission caching/projections, `UnitOfWork` widening, or removal of the gated dev fallback.
 - No new runtime dependencies or environment variables; no changes to RLS policies beyond adding the two new tenant tables.
 
@@ -116,4 +116,4 @@ One forward migration (`0016`) with all new tables using `ENABLE` + `FORCE ROW L
 
 - Apply migration `0016` locally and verify architecture/RLS conformance (all new tables tenant-scoped, forced RLS, tenant-only policy, composite tenant FKs). Done; see STORY-0009 and `.ai/STATE.md` for exact validation totals.
 - Implemented follow-up (STORY-0011): `listUserSessions` and CLI `identity:user:session:list`/`identity:user:session:revoke` expose tenant-scoped session metadata without token hashes and let operators revoke all active sessions for a user (idempotent, audited as `user.sessions_revoked` only when rows change; no password change, no authorization-epoch bump). HTTP logout and password-change revocation semantics are unchanged.
-- Deferred follow-ups remain: OIDC/SSO, password reset/MFA, browser cookies/CSRF/UI, role/credential admin API, credential rotation, MCP user auth, per-resource ACLs, permission caching, removing the gated dev fallback.
+- Deferred follow-ups remain: OIDC/SSO, password reset/MFA, browser cookies/CSRF/UI, role/credential admin HTTP API/UI, MCP user auth, per-resource ACLs, permission caching, removing the gated dev fallback. Agent credential rotation CLI was added separately under ADR 0002 in STORY-0013.
