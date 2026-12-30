@@ -6,7 +6,7 @@
 - **Last pushed baseline:** `4e2c059 Authenticate MCP server with agent credentials and scopes` (STORY-0007; prior `9f94fc9` STORY-0006 scoped authorization, `3074d67` bearer auth, `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`). Pushed through `4e2c059`; CI for `9f94fc9` passed. Local planning draft `ade00e2` is not pushed.
 - **Framework installation:** completed and committed/pushed with setup (`813203a`).
 - **Latest slice (local commit on `main`, not pushed):** STORY-0008 / ADR 0003 — migration `0015`, `@wikern/identity` users/roles/assignments/effective permissions/epoch + audit, HTTP/MCP authorization via effective permission sets, worker CLI `role:create`/`role:assign`/`user:create`, tests, docs.
-- **Current stage:** STORY-0008 implemented and validated; ADR 0003 accepted (maintainer approved via "proceed" with recommended defaults on 2026-12-29). Full user login/sessions and per-resource ACLs remain future work.
+- **Current stage (planning, not implemented):** ADR 0004 proposed (tenant-scoped user password auth + opaque sessions) and STORY-0009 drafted, blocked on maintainer approval. STORY-0008 remains complete; full user login/sessions and per-resource ACLs remain future work.
 - **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool effective-permission checks + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with effective-permission authorization (admin-provisioned users/roles/assignments, tenant authorization epoch) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass permissions locally; user login/sessions, role admin API/UI, per-resource ACLs, permission caches future).
 
 ## Decisions made (2026-12-29 framework install)
@@ -167,10 +167,19 @@
 - Compose-network integration via `node:24-alpine` on `wikern_default`: `auth` + `roles` + `mcp-auth` + `api-contract` + `wiki-loop` + `mcp-official-client` + `tenant-isolation` + `health` + `rate-limit` — **80 passed, 0 failed**.
 - Full `pnpm test:integration` not run: `minio/mc` image unavailable and `local-environment` requires Docker CLI in test container.
 
+## Decisions made (2026-12-30 ADR 0004 / STORY-0009 planning draft)
+
+- Drafted `docs/adr/0004-user-authentication-sessions.md` as **Proposed** (requires explicit human approval before Track C implementation) and `docs/stories/STORY-0009-user-authentication-sessions.md` as Draft (blocked on ADR approval). No code, migrations, tests, or behavior changed.
+- Proposed migration `0016`: nullable canonical `app_user.email` with per-tenant partial unique index, `user_password` (encoded `crypto.scrypt` verifier, composite tenant FK), and `user_session` (SHA-256 token hash, fixed 12h expiry, revocation, forced RLS/tenant policy).
+- Proposed session/auth model: opaque `wikern_usr_v1_<tenant-uuid>_<secret>` bearer tokens resolved via `withTenant` before hash lookup; user sessions resolve existing user role-union effective permissions per request (no cache; no epoch bump for session mutations); login `POST /api/v1/auth/login` public with uniform 401/dummy scrypt, dedicated IP-keyed auth rate bucket; logout requires user session; new contract modes `idempotency: 'not-required'` (login, no replay storage of secrets) and `authorization: 'authenticated'` (logout); MCP remains agent-credential-only.
+- Proposed provisioning: keep `identity:user:create --name`, optional `--email` + `--password-stdin` together; add `identity:user:set-password --password-stdin` revoking all user sessions. Human-authored wiki writes attribute `author_type: 'human'` / audit actor `user`.
+- Open approval questions recorded in ADR 0004: local password first vs OIDC, bearer sessions vs cookies + lifetime, tenant-scoped email/login body, CLI provisioning flags, contract/attribution scope.
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
 - STORY-0001 through STORY-0007 and project rename are committed and pushed through `4e2c059`; ADR 0003 planning draft is local `ade00e2`; STORY-0008 implementation is locally committed on `main` and not pushed.
+- ADR 0004 / STORY-0009 are drafted and await maintainer approval; do not implement before approval.
 - User login/sessions/password/OIDC, role hierarchies, role admin API/UI, per-resource ACLs/spaces/collections, permission caching/materialized projections/projection fencing, `UnitOfWork` permission widening, credential rotation/admin API, and removing the gated dev fallback remain unimplemented. Admin-provisioned user records exist only for the identity seam. The gated dev fallback (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypasses permission checks locally. Preview must not be exposed publicly until full identity exists.
 - `CONTROL_STATUS.audit` remains unenforced (audit calls are handler/domain conventions pending enforcement design).
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
@@ -182,4 +191,4 @@
 
 ## Next action
 
-STORY-0008 is locally committed on `main`; do not push without explicit approval. Next choices are separate future stories: user login/sessions, per-resource ACLs, role admin API/UI, permission caching/projection fencing, credential rotation, or product roadmap work (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity lands.
+Await maintainer approval of ADR 0004 (or answers to its five approval questions) before implementing STORY-0009. STORY-0008 is locally committed on `main`; do not push without explicit approval. If ADR 0004 is deferred, alternatives are per-resource ACLs, role admin API/UI, permission caching/projection fencing, credential rotation, or product roadmap work (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity lands.

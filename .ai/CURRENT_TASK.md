@@ -1,35 +1,31 @@
 # Current Task
 
-- **Task ID:** 2026-12-29-story-0008-roles-effective-permissions
-- **Title:** Implement users, roles, and effective permission sets (ADR 0003 / STORY-0008)
-- **Status:** Completed — implemented, validated, and locally committed on `main` (not pushed; do not push without approval)
+- **Task ID:** 2026-12-30-adr-0004-story-0009-planning
+- **Title:** Plan tenant-scoped user password authentication and sessions (ADR 0004 + STORY-0009)
+- **Status:** Draft — blocked on maintainer approval of ADR 0004; not implemented
 - **Track:** C — Architecture/security
 - **Workflow:** `.ai/workflows/ARCHITECTURE.md`
-- **Story:** `docs/stories/STORY-0008-users-roles-effective-permissions.md` (Completed)
-- **ADR:** `docs/adr/0003-users-roles-effective-permissions.md` (Accepted + implemented evidence)
-- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002/0003, `docs/PRD.md`, `docs/runbooks/permission-*`), L2 (`packages/identity/*`, `packages/shared/src/repository.ts`, `apps/{api,mcp,worker}/src/*`, `migrations/0013`–`0015`, tests).
+- **Story:** `docs/stories/STORY-0009-user-authentication-sessions.md`
+- **ADR:** `docs/adr/0004-user-authentication-sessions.md` (Proposed)
+- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002/0003, `docs/PRD.md`), L2 (`packages/identity/*`, `apps/api/src/{auth,contract,rate-limit,routes/organizations,server}.ts`, `apps/worker/src/identity-cli.ts`, `packages/shared/src/{tenant,repository}.ts`, `packages/wiki/src/internal/loop.ts`, migrations `0010`/`0015`, tests).
 
 ## Objective
 
-Implement tenant-scoped admin-provisioned users, roles, role scope grants, role assignments, effective permission resolution, and a per-tenant authorization epoch consumed by HTTP and MCP authorization, with CLI provisioning, tests, and honest docs.
+Produce a reviewable architecture decision and scoped story for local password login, tenant-scoped opaque user sessions, HTTP login/logout contracts, and CLI provisioning for admin-provisioned users, including human author attribution, without starting implementation before approval.
 
-## Delivered
+## Deliverables
 
-- `migrations/0015_roles_effective_permissions.sql`: `app_user`, `role`, `role_scope`, `agent_role`, `user_role`, `authorization_epoch` with forced tenant RLS/policies, composite tenant FKs, and `agent` unique `(tenant_id, id)`; applied locally (15/15).
-- `packages/identity/src/internal/{validation,scopes,authorization,roles,permissions}.ts` and `src/index.ts`: scope validation/matching, role/user/assignment CRUD, epoch bump/read, effective permission resolution (`allows(action)`, `authorizationEpoch`), epoch bump + audit on permission mutations.
-- `apps/api/src/auth.ts`, `apps/mcp/src/auth.ts`: authorization via effective permission sets; preserved 401/403 and MCP unauthenticated/forbidden behavior, dev fallback, and per-call re-resolution.
-- `apps/worker/src/identity-cli.ts` + root/worker scripts: `role:create`, `role:assign`, `user:create` alongside existing `issue`/`revoke`.
-- Tests: `tests/unit/identity-permissions.test.ts`, `tests/unit/mcp-auth.test.ts` updates, `tests/integration/roles.test.ts`, `tests/integration/mcp-auth.test.ts` role/cap tests.
-- Docs/state updated: README, PRD, ARCHITECTURE, CODE_MAP, TEST_STRATEGY, PROJECT_CONTEXT, ADR 0002/0003 + ADR index, permission runbooks/index, STORY-0008, `.ai/*`.
+- Added `docs/adr/0004-user-authentication-sessions.md` (Proposed; five approval questions with recommendations).
+- Added `docs/stories/STORY-0009-user-authentication-sessions.md` (Draft, blocked on ADR approval; acceptance criteria, scope/non-goals, validation plan).
+- Updated `docs/adr/README.md`, `docs/stories/README.md` (also added missing STORY-0007/0008 links), `.ai/STATE.md`, `.ai/CURRENT_TASK.md`.
+- No application code, migrations, tests, config, or dependencies changed.
 
 ## Validation
 
-- `pnpm verify` passed: architecture check, typecheck, **239 unit tests passed (0 failed)**.
-- Migration 0015 applied to local Postgres (15/15); architecture check reports 25 tenant tables forced-RLS/policied.
-- Compose-network targeted integration: `auth` + `roles` + `mcp-auth` + `api-contract` + `wiki-loop` + `mcp-official-client` + `tenant-isolation` + `health` + `rate-limit` — **80 passed, 0 failed**.
-- Full `pnpm test:integration` remains blocked by unavailable `minio/mc` image and `local-environment` needing Docker CLI in the test container; recorded as environment limitation.
+- Docs/task-state-only change: architecture-check/typecheck/unit suite not affected by content but not re-run in this planning step (prior STORY-0008 baseline: `pnpm verify` 239 unit tests pass).
+- Checked proposal against existing RLS pattern (`packages/shared/src/tenant.ts`), identity token hashing/effective resolution, HTTP contract/rate-limit/auth wiring, migration `0015`, and wiki author constraints (`migrations/0010_pages.sql`).
 
 ## Remaining work / next action
 
-- Already committed locally on `main`; do not push without explicit approval.
-- Keep API/MCP private until full identity lands. Future work remains separately scoped: user login/sessions/OIDC, per-resource ACLs/spaces/collections, role hierarchy inheritance, role admin API/UI, permission caching/projection fencing, `UnitOfWork` widening, credential rotation/admin API, removing gated dev fallback.
+- Commit this planning draft locally; do not push without explicit approval.
+- Await maintainer answers to ADR 0004 approval questions. If approved, convert STORY-0009 to Ready and implement migration `0016`, identity password/session APIs, contract mode additions, API login/logout + session auth, human attribution, CLI, tests, and docs.

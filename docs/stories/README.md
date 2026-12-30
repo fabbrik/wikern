@@ -16,3 +16,6 @@ Active task summary lives in `.ai/CURRENT_TASK.md`; durable state/handoff lives 
 - [STORY-0004 — Expose page history and graph traversal over HTTP](STORY-0004-http-history-traversal.md)
 - [STORY-0005 — Authenticate API requests with tenant-bound agent credentials](STORY-0005-agent-bearer-auth.md)
 - [STORY-0006 — Enforce endpoint authorization with credential scopes](STORY-0006-scoped-authorization.md)
+- [STORY-0007 — Authenticate the MCP server with agent credentials and tool scopes](STORY-0007-mcp-credential-auth.md)
+- [STORY-0008 — Implement users, roles, and effective permission sets](STORY-0008-users-roles-effective-permissions.md)
+- [STORY-0009 — User password authentication and tenant-scoped sessions](STORY-0009-user-authentication-sessions.md) *(Draft — blocked on ADR 0004 approval)*
