@@ -16,6 +16,8 @@
     "db:migrate": "node migrations/run.ts",
     "identity:issue": "node apps/worker/src/identity-cli.ts issue",
     "identity:revoke": "node apps/worker/src/identity-cli.ts revoke",
+    "identity:agent:list": "node apps/worker/src/identity-cli.ts agent:list",
+    "identity:credential:list": "node apps/worker/src/identity-cli.ts credential:list",
     "typecheck": "tsc --noEmit",
     "check:architecture": "node infrastructure/ci/check-architecture.ts",
     "test": "node --test --test-concurrency=1 \"tests/unit/*.test.ts\"",
@@ -28,7 +30,9 @@
     "identity:role:list": "node apps/worker/src/identity-cli.ts role:list",
     "identity:user:create": "node apps/worker/src/identity-cli.ts user:create",
     "identity:user:set-password": "node apps/worker/src/identity-cli.ts user:set-password",
-    "identity:user:list": "node apps/worker/src/identity-cli.ts user:list"
+    "identity:user:list": "node apps/worker/src/identity-cli.ts user:list",
+    "identity:user:session:list": "node apps/worker/src/identity-cli.ts user:session:list",
+    "identity:user:session:revoke": "node apps/worker/src/identity-cli.ts user:session:revoke"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

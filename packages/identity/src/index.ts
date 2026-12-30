@@ -14,7 +14,9 @@
  */
 export {
   createAgent,
+  listAgents,
   issueCredential,
+  listCredentials,
   authenticateCredential,
   revokeCredential,
   parseCredentialToken,
@@ -82,6 +84,7 @@ export {
   parseUserSessionToken,
   authenticateUserPassword,
   setUserPassword,
+  listUserSessions,
   createUserSession,
   authenticateUserSession,
   revokeUserSession,

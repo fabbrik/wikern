@@ -1,6 +1,6 @@
 # ADR 0002 — Authenticate request principals with tenant-bound hashed credentials
 
-- **Status:** Accepted (Stages 1–3 implemented in STORY-0005/STORY-0006/STORY-0007; users/roles/effective permissions added by ADR 0003/STORY-0008; HTTP user password login/sessions added by ADR 0004/STORY-0009; OIDC/SSO and per-resource ACLs remain planned)
+- **Status:** Accepted (Stages 1–3 implemented in STORY-0005/STORY-0006/STORY-0007; users/roles/effective permissions added by ADR 0003/STORY-0008; HTTP user password login/sessions added by ADR 0004/STORY-0009; CLI agent/credential inspection added by STORY-0011; OIDC/SSO and per-resource ACLs remain planned)
 - **Date:** 2026-12-29
 - **Deciders:** Repository maintainer(s) (approved Stage 1 via "continue" with recommended defaults; Stage 2 and Stage 3 implemented as subsequent slices)
 - **Related:** `apps/api/src/auth.ts`, `apps/api/src/contract.ts`, `apps/api/src/controls.ts`, `apps/mcp/src/auth.ts`, `packages/identity`, `migrations/0013_identity_credentials.sql`, `migrations/0014_credential_scopes.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, `docs/stories/STORY-0005-agent-bearer-auth.md`, `docs/stories/STORY-0006-scoped-authorization.md`, `docs/stories/STORY-0007-mcp-credential-auth.md`
@@ -72,6 +72,7 @@ Implement authentication in bounded stages, starting with agent API credentials 
 - `CONTROL_STATUS.authorization` is enforced with `registerEnforcement('authorization')` adjacent to enforcement in `apps/api/src/auth.ts`. The gated dev header fallback bypasses scope checks locally (and remains refused in production).
 - Dev header fallback bypass and users/sessions/roles remained future work at this stage; MCP credential auth was completed in Stage 3 below, admin-provisioned users/roles/effective permission sets/authorization epochs were added by ADR 0003/STORY-0008, and HTTP user password login/sessions were added by ADR 0004/STORY-0009. OIDC/SSO, per-resource ACLs, role admin API/UI, and permission caching remain future work.
 - Evidence: unit `identity-credentials.test.ts` (scope matching) and composition/control tests; integration `auth.test.ts` covers scoped allow/deny, namespace/global wildcards, CLI `--scope`, and legacy empty scopes fail closed; `pnpm verify` and targeted Compose-network integration pass.
+- Follow-up implemented in STORY-0011: `@wikern/identity` `listAgents`/`listCredentials` and worker CLI `identity:agent:list`/`identity:credential:list` expose tenant-scoped agent/credential metadata (including revoked/expired timestamps) without token plaintext or hashes, so operators can find credential ids to revoke. Credential rotation remains unimplemented.
 
 ## Stage 3 implemented — MCP credential authentication and tool scopes (STORY-0007)
 

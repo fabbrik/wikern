@@ -28,7 +28,7 @@ Wikern is an early-stage, local-first knowledge engine for persistent, source-ba
 ```text
 apps/api         Fastify HTTP API (health/readiness/metrics, organizations, wiki loop + read/list, login/logout, agent + user-session auth)
 apps/mcp         Stdio MCP JSON-RPC tools server over the wiki loop (agent-credential auth + effective permissions)
-apps/worker      Background jobs: outbox, audit chaining, retention, metering; identity/role/user/password CLI (create/assign/set-scopes/unassign/list)
+apps/worker      Background jobs: outbox, audit chaining, retention, metering; identity/role/user/password/session CLI (create/assign/set-scopes/unassign/list/inspect/revoke)
 apps/web         Configuration/RLS validation only (not a UI)
 packages/wiki    Framework-neutral ingest → update → query → save loop
 packages/identity Agent/credential/role/user entities + local passwords/opaque sessions + effective permissions + authorization epoch (OIDC/ACLs planned)

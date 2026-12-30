@@ -23,6 +23,8 @@ import {
   createAgent,
   hashCredentialSecret,
   issueCredential,
+  listAgents,
+  listCredentials,
   parseCredentialToken,
   revokeCredential,
 } from '../../packages/identity/src/index.ts';
@@ -550,4 +552,101 @@ test('CLI provisioning: issue prints a usable token once, revoke disables it', a
   });
   assert.equal(denied.statusCode, 401);
   assertErrorShape(denied.json(), 'unauthenticated');
+});
+
+
+test('identity lists tenant agents and credentials without exposing secrets', async () => {
+  const cliEnv = { ...env, WORKER_DATABASE_URL: WORKER_URL };
+  const created = await withTenant(pool, TENANT_A, async (uow) => {
+    const agent = await createAgent(uow, { name: `Listed Agent ${Date.now()}` });
+    const issued = await issueCredential(uow, {
+      agentId: agent.id,
+      label: 'listed-credential',
+      scopes: ['wiki.page.list'],
+    });
+    return { agent, issued };
+  });
+
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_B, (uow) =>
+        issueCredential(uow, { agentId: created.agent.id, label: 'cross-tenant', scopes: ['*'] }),
+      ),
+    /agent not found/,
+  );
+
+  const agentsDirectA = await withTenant(pool, TENANT_A, (uow) => listAgents(uow));
+  assert.ok(agentsDirectA.some((agent) => agent.id === created.agent.id));
+  const credentialsDirectA = await withTenant(pool, TENANT_A, (uow) => listCredentials(uow));
+  const listedCredentialA = credentialsDirectA.find(
+    (credential) => credential.id === created.issued.credential.id,
+  );
+  assert.deepEqual(listedCredentialA?.scopes, ['wiki.page.list']);
+  assert.equal(listedCredentialA?.agentId, created.agent.id);
+  assert.equal(listedCredentialA?.revokedAt, null);
+
+  const agentsDirectB = await withTenant(pool, TENANT_B, (uow) => listAgents(uow));
+  assert.equal(agentsDirectB.some((agent) => agent.id === created.agent.id), false);
+  const credentialsDirectB = await withTenant(pool, TENANT_B, (uow) => listCredentials(uow));
+  assert.equal(
+    credentialsDirectB.some((credential) => credential.id === created.issued.credential.id),
+    false,
+  );
+
+  const { stdout: agentsStdout } = await runFile(
+    process.execPath,
+    ['apps/worker/src/identity-cli.ts', 'agent:list', '--tenant', TENANT_A],
+    { cwd: REPO_ROOT, env: cliEnv },
+  );
+  const agentsOut = JSON.parse(agentsStdout.trim()) as {
+    tenantId: string;
+    agents: Array<Record<string, unknown>>;
+  };
+  assert.equal(agentsOut.tenantId, TENANT_A);
+  const listedAgent = agentsOut.agents.find((agent) => agent['agentId'] === created.agent.id);
+  assert.ok(listedAgent !== undefined);
+  assert.deepEqual(Object.keys(listedAgent).sort(), ['agentId', 'createdAt', 'name']);
+  assert.ok(!agentsStdout.includes(created.issued.token));
+  assert.ok(!agentsStdout.includes('token_hash'));
+
+  const { stdout: credentialsStdout } = await runFile(
+    process.execPath,
+    ['apps/worker/src/identity-cli.ts', 'credential:list', '--tenant', TENANT_A],
+    { cwd: REPO_ROOT, env: cliEnv },
+  );
+  const credentialsOut = JSON.parse(credentialsStdout.trim()) as {
+    tenantId: string;
+    credentials: Array<Record<string, unknown>>;
+  };
+  assert.equal(credentialsOut.tenantId, TENANT_A);
+  const listedCredential = credentialsOut.credentials.find(
+    (credential) => credential['credentialId'] === created.issued.credential.id,
+  );
+  assert.ok(listedCredential !== undefined);
+  assert.deepEqual(Object.keys(listedCredential).sort(), [
+    'agentId',
+    'createdAt',
+    'credentialId',
+    'expiresAt',
+    'label',
+    'revokedAt',
+    'scopes',
+  ]);
+  assert.equal(listedCredential['agentId'], created.agent.id);
+  assert.equal(listedCredential['label'], 'listed-credential');
+  assert.deepEqual(listedCredential['scopes'], ['wiki.page.list']);
+  assert.equal(listedCredential['expiresAt'], null);
+  assert.equal(listedCredential['revokedAt'], null);
+  assert.ok(!credentialsStdout.includes(created.issued.token));
+  const parts = parseCredentialToken(created.issued.token);
+  assert.ok(parts !== null);
+  assert.ok(!credentialsStdout.includes(hashCredentialSecret(parts.secret)));
+  assert.ok(!credentialsStdout.includes('token_hash'));
+
+  const { stdout: tenantBStdout } = await runFile(
+    process.execPath,
+    ['apps/worker/src/identity-cli.ts', 'credential:list', '--tenant', TENANT_B],
+    { cwd: REPO_ROOT, env: cliEnv },
+  );
+  assert.ok(!tenantBStdout.includes(created.issued.credential.id));
 });

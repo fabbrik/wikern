@@ -113,6 +113,8 @@ Provision credentials, roles, assignments, and users with worker-role environmen
 
 ```sh
 pnpm identity:issue -- --tenant <tenant-uuid> --agent-name "local-agent" --label "dev" --scope "wiki.*,organization.read"
+pnpm identity:agent:list -- --tenant <tenant-uuid>
+pnpm identity:credential:list -- --tenant <tenant-uuid>
 pnpm identity:role:create -- --tenant <tenant-uuid> --name "reader" --scope "wiki.page.read,wiki.page.list"
 pnpm identity:role:assign -- --tenant <tenant-uuid> --role <role-uuid> --agent-id <agent-uuid>
 pnpm identity:role:set-scopes -- --tenant <tenant-uuid> --role <role-uuid> --scope "wiki.page.read,wiki.page.list"
@@ -123,10 +125,12 @@ pnpm identity:role:assign -- --tenant <tenant-uuid> --role <role-uuid> --user-id
 pnpm identity:user:create -- --tenant <tenant-uuid> --name "Bob" --email "bob@example.com" --password-stdin <<< 'a-long-local-password'
 pnpm identity:user:set-password -- --tenant <tenant-uuid> --user-id <user-uuid> --password-stdin <<< 'a-new-long-local-password'
 pnpm identity:user:list -- --tenant <tenant-uuid>
+pnpm identity:user:session:list -- --tenant <tenant-uuid> --user-id <user-uuid>
+pnpm identity:user:session:revoke -- --tenant <tenant-uuid> --user-id <user-uuid>
 pnpm identity:revoke -- --tenant <tenant-uuid> --credential <credential-uuid>
 ```
 
-`identity:issue` prints the token once; only its SHA-256 digest is stored and scopes are stored on the credential. `role:create` requires at least one comma-separated scope; roles have no built-in seed, so operators create them explicitly. Assigning a role to an agent changes its effective permissions from credential-only to role-union ∩ credential-scopes; re-assigning an existing role is idempotent. `role:set-scopes` atomically replaces a role's grants, and `role:unassign` removes one role assignment idempotently (repeating it returns `removed: false` without another epoch bump or audit entry); both changes apply on the next HTTP request or MCP tool call without reissuing tokens. Removing an agent's last role returns it to credential-scope-only behavior per ADR 0003. `role:list` and `user:list` print tenant-scoped roles/users without secrets. `user:create` creates a tenant identity record; pass `--email` and `--password-stdin` together (passwords are read from stdin, minimum 12 characters, never argv/env/logs) to make the user login-capable. `user:set-password` rotates a password and revokes that user's active sessions. Existing email-less users and users without passwords cannot log in. Pass an agent token or a login session token as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...` within its effective permissions; pass an agent token as `WIKERN_AGENT_TOKEN` for the stdio MCP server (MCP does not accept user sessions).
+`identity:issue` prints the token once; only its SHA-256 digest is stored and scopes are stored on the credential. `role:create` requires at least one comma-separated scope; roles have no built-in seed, so operators create them explicitly. Assigning a role to an agent changes its effective permissions from credential-only to role-union ∩ credential-scopes; re-assigning an existing role is idempotent. `role:set-scopes` atomically replaces a role's grants, and `role:unassign` removes one role assignment idempotently (repeating it returns `removed: false` without another epoch bump or audit entry); both changes apply on the next HTTP request or MCP tool call without reissuing tokens. Removing an agent's last role returns it to credential-scope-only behavior per ADR 0003. `agent:list` and `credential:list` print tenant-scoped agents/credential metadata (including revoked/expired timestamps) without token secrets or hashes; `role:list` and `user:list` print tenant-scoped roles/users with the authorization epoch and without secrets. `user:session:list` prints a user's session metadata (no token hashes), and `user:session:revoke` revokes all active sessions for that user without changing the password (idempotent, audited as `user.sessions_revoked` only when sessions were revoked). `user:create` creates a tenant identity record; pass `--email` and `--password-stdin` together (passwords are read from stdin, minimum 12 characters, never argv/env/logs) to make the user login-capable. `user:set-password` rotates a password and revokes that user's active sessions. Existing email-less users and users without passwords cannot log in. Pass an agent token or a login session token as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...` within its effective permissions; pass an agent token as `WIKERN_AGENT_TOKEN` for the stdio MCP server (MCP does not accept user sessions).
 
 ## Cross-framework example
 
@@ -174,6 +178,9 @@ The Compose stack supplies development configuration and runs dependency install
 | `pnpm identity:role:list -- --tenant <uuid>` / `pnpm identity:user:list -- --tenant <uuid>` | List tenant-scoped roles or users with the authorization epoch, without secrets |
 | `pnpm identity:user:create -- --tenant <uuid> --name <name> [--email <address> --password-stdin]` | Create an admin-provisioned tenant user record; optional email + piped password makes it login-capable |
 | `pnpm identity:user:set-password -- --tenant <uuid> --user-id <uuid> --password-stdin` | Set/rotate a user password from stdin and revoke all active sessions |
+| `pnpm identity:agent:list -- --tenant <uuid>` / `pnpm identity:credential:list -- --tenant <uuid>` | List tenant-scoped agents or safe credential metadata (no token secrets/hashes) |
+| `pnpm identity:user:session:list -- --tenant <uuid> --user-id <uuid>` | List a user's session metadata (no token hashes) |
+| `pnpm identity:user:session:revoke -- --tenant <uuid> --user-id <uuid>` | Revoke all active sessions for a user in the tenant (idempotent; audited only when rows revoked) |
 | `pnpm identity:revoke -- --tenant <uuid> --credential <uuid>` | Revoke an agent credential |
 | `pnpm dev:down` | Stop the local stack and preserve volumes |
 | `pnpm dev:clean` | Stop the stack and delete its data volumes |

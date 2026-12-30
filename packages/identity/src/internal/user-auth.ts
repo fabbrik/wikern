@@ -393,6 +393,34 @@ function toSession(row: SessionRow): UserSession {
   };
 }
 
+const SELECT_USER_SESSIONS_SQL = `
+  SELECT id, tenant_id, user_id, created_at, expires_at, revoked_at
+  FROM user_session
+  WHERE tenant_id = $1 AND user_id = $2
+  ORDER BY created_at, id;
+`;
+
+/**
+ * List a user's sessions in the caller's tenant with metadata only (never token
+ * hashes). Throws {@link UserNotFoundError} when the user is absent from the tenant.
+ */
+export async function listUserSessions(
+  uow: UnitOfWork,
+  userId: string,
+): Promise<UserSession[]> {
+  assertUuid(userId, 'userId');
+  const found = (await uow.client.query('SELECT id FROM app_user WHERE id = $1;', [userId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (found.rows[0] === undefined) throw new UserNotFoundError(userId);
+
+  const result = (await uow.client.query(SELECT_USER_SESSIONS_SQL, [
+    uow.tenantId,
+    userId,
+  ])) as { rows: SessionRow[] };
+  return result.rows.map(toSession);
+}
+
 function assertTtlSeconds(value: number): number {
   if (!Number.isFinite(value) || value <= 0 || value > MAX_SESSION_TTL_SECONDS) {
     throw new InvalidIdentityInputError(

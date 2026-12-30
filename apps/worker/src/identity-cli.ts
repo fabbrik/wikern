@@ -6,6 +6,8 @@
  *   pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:issue -- --tenant <uuid> --agent-id <uuid> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:revoke -- --tenant <uuid> --credential <uuid>
+ *   pnpm identity:agent:list -- --tenant <uuid>
+ *   pnpm identity:credential:list -- --tenant <uuid>
  *   pnpm identity:role:create -- --tenant <uuid> --name <name> --scope <scopes>
  *   pnpm identity:role:assign -- --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>
  *   pnpm identity:role:set-scopes -- --tenant <uuid> --role <role-id> --scope <scopes>
@@ -14,6 +16,8 @@
  *   pnpm identity:user:create -- --tenant <uuid> --name <name> [--email <address> --password-stdin]
  *   pnpm identity:user:set-password -- --tenant <uuid> --user-id <uuid> --password-stdin
  *   pnpm identity:user:list -- --tenant <uuid>
+ *   pnpm identity:user:session:list -- --tenant <uuid> --user-id <uuid>
+ *   pnpm identity:user:session:revoke -- --tenant <uuid> --user-id <uuid>
  *
  * `--scope` is a comma-separated list of endpoint actions (`wiki.page.read`),
  * namespace wildcards (`wiki.*`), or `*`. Scopes are required and stored with
@@ -40,11 +44,15 @@ import {
   createUser,
   getAuthorizationEpoch,
   issueCredential,
+  listAgents,
+  listCredentials,
   listRoles,
+  listUserSessions,
   listUsers,
   removeRoleFromAgent,
   removeRoleFromUser,
   revokeCredential,
+  revokeUserSessions,
   setRoleScopes,
   setUserPassword,
 } from '@wikern/identity';
@@ -112,6 +120,8 @@ function parseScopeFlag(flags: Map<string, string>): string[] {
 const COMMANDS = new Set([
   'issue',
   'revoke',
+  'agent:list',
+  'credential:list',
   'role:create',
   'role:assign',
   'role:set-scopes',
@@ -120,13 +130,15 @@ const COMMANDS = new Set([
   'user:create',
   'user:set-password',
   'user:list',
+  'user:session:list',
+  'user:session:revoke',
 ]);
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (command === undefined || !COMMANDS.has(command)) {
     throw new Error(
-      'command must be one of "issue", "revoke", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "user:create", "user:set-password", or "user:list"',
+      'command must be one of "issue", "revoke", "agent:list", "credential:list", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "user:create", "user:set-password", "user:list", "user:session:list", or "user:session:revoke"',
     );
   }
   const flags = parseFlags(rest);
@@ -182,6 +194,44 @@ async function main(): Promise<void> {
           expiresAt: issued.credential.credential.expiresAt?.toISOString() ?? null,
           // Shown once; never stored in plaintext or logged by the API.
           token: issued.credential.token,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'agent:list') {
+      rejectUnknown(flags, ['tenant']);
+      const tenantId = required(flags, 'tenant');
+      const agents = await withTenant(pool, tenantId, (uow) => listAgents(uow));
+      console.log(
+        JSON.stringify({
+          tenantId,
+          agents: agents.map((agent) => ({
+            agentId: agent.id,
+            name: agent.name,
+            createdAt: agent.createdAt.toISOString(),
+          })),
+        }),
+      );
+      return;
+    }
+
+    if (command === 'credential:list') {
+      rejectUnknown(flags, ['tenant']);
+      const tenantId = required(flags, 'tenant');
+      const credentials = await withTenant(pool, tenantId, (uow) => listCredentials(uow));
+      console.log(
+        JSON.stringify({
+          tenantId,
+          credentials: credentials.map((credential) => ({
+            credentialId: credential.id,
+            agentId: credential.agentId,
+            label: credential.label,
+            scopes: credential.scopes,
+            expiresAt: credential.expiresAt?.toISOString() ?? null,
+            revokedAt: credential.revokedAt?.toISOString() ?? null,
+            createdAt: credential.createdAt.toISOString(),
+          })),
         }),
       );
       return;
@@ -330,6 +380,39 @@ async function main(): Promise<void> {
           })),
         }),
       );
+      return;
+    }
+
+    if (command === 'user:session:list') {
+      rejectUnknown(flags, ['tenant', 'user-id']);
+      const tenantId = required(flags, 'tenant');
+      const userId = required(flags, 'user-id');
+      const sessions = await withTenant(pool, tenantId, (uow) => listUserSessions(uow, userId));
+      console.log(
+        JSON.stringify({
+          tenantId,
+          userId,
+          sessions: sessions.map((session) => ({
+            sessionId: session.id,
+            createdAt: session.createdAt.toISOString(),
+            expiresAt: session.expiresAt.toISOString(),
+            revokedAt: session.revokedAt?.toISOString() ?? null,
+          })),
+        }),
+      );
+      return;
+    }
+
+    if (command === 'user:session:revoke') {
+      rejectUnknown(flags, ['tenant', 'user-id']);
+      const tenantId = required(flags, 'tenant');
+      const userId = required(flags, 'user-id');
+      const revokedSessions = await withTenant(pool, tenantId, async (uow) => {
+        // Validate user existence in the tenant before revoking; missing/other-tenant users fail closed.
+        await listUserSessions(uow, userId);
+        return revokeUserSessions(uow, userId);
+      });
+      console.log(JSON.stringify({ tenantId, userId, revokedSessions }));
       return;
     }
 

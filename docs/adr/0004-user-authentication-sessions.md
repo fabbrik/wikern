@@ -69,7 +69,7 @@ One forward migration (`0016`) with all new tables using `ENABLE` + `FORCE ROW L
 ### Negative / risks
 
 - Adds scrypt cost to login (intentionally expensive; dummy verification also costs one scrypt) and extra session lookup/resolution queries per authenticated request; acceptable at preview scale and intentionally uncached.
-- Fixed 12-hour sessions with no refresh require re-login; no logout-all/admin session revoke command beyond password change in this slice.
+- Fixed 12-hour sessions with no refresh require re-login; this slice had no logout-all/admin session revoke command beyond password change, later addressed for local operators by STORY-0011 `identity:user:session:revoke` (CLI only; no admin API/UI).
 - Local passwords add password storage/verification responsibility even with scrypt; OIDC/SSO is not available yet, and email-less existing users remain unable to log in until provisioned.
 - A new migration and two new contract modes touch security-sensitive request paths; tests must cover expiry/revocation, cross-tenant isolation, uniform failures, and role changes mid-session.
 - `'not-required'`/`'authenticated'` must remain narrowly scoped so future unsafe or self-service endpoints do not silently bypass key/authorization checks.
@@ -115,4 +115,5 @@ One forward migration (`0016`) with all new tables using `ENABLE` + `FORCE ROW L
 ## Validation / follow-up
 
 - Apply migration `0016` locally and verify architecture/RLS conformance (all new tables tenant-scoped, forced RLS, tenant-only policy, composite tenant FKs). Done; see STORY-0009 and `.ai/STATE.md` for exact validation totals.
-- Deferred follow-ups remain: OIDC/SSO, password reset/MFA, browser cookies/CSRF/UI, role/credential admin API, MCP user auth, per-resource ACLs, permission caching, removing the gated dev fallback.
+- Implemented follow-up (STORY-0011): `listUserSessions` and CLI `identity:user:session:list`/`identity:user:session:revoke` expose tenant-scoped session metadata without token hashes and let operators revoke all active sessions for a user (idempotent, audited as `user.sessions_revoked` only when rows change; no password change, no authorization-epoch bump). HTTP logout and password-change revocation semantics are unchanged.
+- Deferred follow-ups remain: OIDC/SSO, password reset/MFA, browser cookies/CSRF/UI, role/credential admin API, credential rotation, MCP user auth, per-resource ACLs, permission caching, removing the gated dev fallback.

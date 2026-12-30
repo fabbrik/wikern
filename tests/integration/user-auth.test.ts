@@ -37,6 +37,7 @@ import {
   createUserSession,
   hashUserSessionSecret,
   issueCredential,
+  listUserSessions,
   parseUserSessionToken,
   revokeUserSession,
   revokeUserSessions,
@@ -1031,4 +1032,121 @@ test('CLI --password-stdin provisioning and HTTP expiry/revocation enforcement',
       ),
     /user not found/,
   );
+});
+
+
+test('CLI session inspection and admin revocation are tenant-scoped, metadata-only, and audited', async () => {
+  const email = `session-admin-${newId()}@example.com`;
+  const user = await createPasswordUser(TENANT_A, 'Session Admin User', email, USER_PASSWORD_1);
+  await grantRole(TENANT_A, user.id, ['wiki.page.list']);
+
+  const firstLogin = await login(TENANT_A, email, USER_PASSWORD_1);
+  assert.equal(firstLogin.statusCode, 200, firstLogin.body);
+  const firstToken = (firstLogin.json() as { token: string }).token;
+  const secondLogin = await login(TENANT_A, email, USER_PASSWORD_1);
+  assert.equal(secondLogin.statusCode, 200, secondLogin.body);
+  const secondToken = (secondLogin.json() as { token: string }).token;
+
+  const sessionsA = await withTenant(pool, TENANT_A, (uow) => listUserSessions(uow, user.id));
+  assert.equal(sessionsA.length, 2);
+  const firstParts = parseUserSessionToken(firstToken);
+  assert.ok(firstParts !== null);
+  const firstHash = hashUserSessionSecret(firstParts.secret);
+  for (const session of sessionsA) {
+    assert.equal(session.userId, user.id);
+    assert.equal(session.tenantId, TENANT_A);
+    assert.equal(session.revokedAt, null);
+    assert.ok(session.expiresAt.getTime() > session.createdAt.getTime());
+    assert.ok(!JSON.stringify(session).includes('token_hash'));
+    assert.ok(!JSON.stringify(session).includes(firstHash));
+  }
+
+  await assert.rejects(
+    () => withTenant(pool, TENANT_B, (uow) => listUserSessions(uow, user.id)),
+    UserNotFoundError,
+  );
+  await assert.rejects(
+    () => withTenant(pool, TENANT_A, (uow) => listUserSessions(uow, MISSING_USER_ID)),
+    UserNotFoundError,
+  );
+
+  const listed = await runCliJson([
+    'user:session:list',
+    '--tenant',
+    TENANT_A,
+    '--user-id',
+    user.id,
+  ]);
+  assert.equal(listed.json['userId'], user.id);
+  const listedSessions = listed.json['sessions'] as Array<Record<string, unknown>>;
+  assert.equal(listedSessions.length, 2);
+  for (const session of listedSessions) {
+    assert.deepEqual(Object.keys(session).sort(), [
+      'createdAt',
+      'expiresAt',
+      'revokedAt',
+      'sessionId',
+    ]);
+  }
+  assert.ok(!listed.stdout.includes(firstHash));
+  assert.ok(!listed.stdout.includes(firstToken));
+  assert.ok(!listed.stdout.includes(secondToken));
+  assert.ok(!listed.stdout.includes(USER_PASSWORD_1));
+
+  const crossTenantCli = await runCli([
+    'user:session:list',
+    '--tenant',
+    TENANT_B,
+    '--user-id',
+    user.id,
+  ]).catch((error: unknown) => error as { stderr?: string });
+  assert.match((crossTenantCli as { stderr?: string }).stderr ?? '', /user not found/);
+  const crossTenantRevoke = await runCli([
+    'user:session:revoke',
+    '--tenant',
+    TENANT_B,
+    '--user-id',
+    user.id,
+  ]).catch((error: unknown) => error as { stderr?: string });
+  assert.match((crossTenantRevoke as { stderr?: string }).stderr ?? '', /user not found/);
+
+  const revoked = await runCliJson([
+    'user:session:revoke',
+    '--tenant',
+    TENANT_A,
+    '--user-id',
+    user.id,
+  ]);
+  assert.equal(revoked.json['userId'], user.id);
+  assert.equal(revoked.json['revokedSessions'], 2);
+
+  for (const token of [firstToken, secondToken]) {
+    const denied = await app.inject({
+      method: 'GET',
+      url: `${API_PREFIX}/wiki/pages`,
+      headers: authHeaders(token),
+    });
+    assert.equal(denied.statusCode, 401);
+    assertErrorShape(denied.json(), 'unauthenticated');
+  }
+
+  const repeated = await runCliJson([
+    'user:session:revoke',
+    '--tenant',
+    TENANT_A,
+    '--user-id',
+    user.id,
+  ]);
+  assert.equal(repeated.json['revokedSessions'], 0);
+
+  const audit = await worker.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM outbox
+     WHERE tenant_id = $1
+       AND kind = 'audit'
+       AND payload->>'action' = 'user.sessions_revoked'
+       AND payload->>'resourceId' = $2;`,
+    [TENANT_A, user.id],
+  );
+  assert.equal(audit.rows[0]?.count, 1);
 });

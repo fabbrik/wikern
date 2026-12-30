@@ -178,6 +178,12 @@ const SELECT_AGENT_SQL = `
   WHERE id = $1;
 `;
 
+const SELECT_AGENTS_SQL = `
+  SELECT id, tenant_id, name, created_at
+  FROM agent
+  ORDER BY created_at, id;
+`;
+
 export async function createAgent(
   uow: UnitOfWork,
   input: { readonly name: string },
@@ -200,6 +206,12 @@ export async function createAgent(
   });
 
   return toAgent(row);
+}
+
+/** List agents in the caller's tenant without secrets, ordered deterministically. */
+export async function listAgents(uow: UnitOfWork): Promise<Agent[]> {
+  const result = (await uow.client.query(SELECT_AGENTS_SQL)) as { rows: AgentRow[] };
+  return result.rows.map(toAgent);
 }
 
 const INSERT_CREDENTIAL_SQL = `
@@ -269,6 +281,22 @@ const AUTHENTICATE_SQL = `
   FROM agent_credential
   WHERE tenant_id = $1 AND token_hash = $2;
 `;
+
+const SELECT_CREDENTIALS_SQL = `
+  SELECT id, tenant_id, agent_id, label, scopes, expires_at, revoked_at, created_at
+  FROM agent_credential
+  ORDER BY created_at, id;
+`;
+
+/**
+ * List credentials in the caller's tenant with metadata only (never token hashes).
+ */
+export async function listCredentials(uow: UnitOfWork): Promise<AgentCredential[]> {
+  const result = (await uow.client.query(SELECT_CREDENTIALS_SQL)) as {
+    rows: CredentialRow[];
+  };
+  return result.rows.map(toCredential);
+}
 
 const REVOKE_SELECT_SQL = `
   SELECT id, tenant_id, agent_id, label, token_hash, scopes, expires_at, revoked_at, created_at

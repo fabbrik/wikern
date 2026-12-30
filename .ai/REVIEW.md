@@ -138,3 +138,15 @@
   - Behavioral note: removing an agent's last role restores credential-scope-only permissions per ADR 0003; covered by assertion and documented.
 - **Validation evidence:** `pnpm verify` passed (architecture check, typecheck, 247 unit tests, 0 failures); Compose-network integration `roles`+`auth`+`user-auth`+`mcp-auth` 21/21 pass; expanded 9-suite targeted run 71/71 pass. No migration applied (none added). Full `pnpm test:integration` not run (`minio/mc` image unavailable; `local-environment` needs Docker CLI in test container).
 - **Follow-ups:** Commit locally; do not push without approval. Role/credential admin HTTP API/UI would need a separate Track C decision/ADR.
+
+
+## 2026-12-30 — STORY-0011 identity inspection and admin session revocation CLI
+
+- **Scope:** `packages/identity/src/{index,internal/{credentials,user-auth}}.ts`, `apps/worker/src/identity-cli.ts`, root/worker manifests, `tests/integration/{auth,user-auth}.test.ts`, README/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PRD/PROJECT_CONTEXT/ADR 0002–0004/adr index/stories/STORY-0011/`.ai`.
+- **Reviewer:** Same-session review against STORY-0011 acceptance criteria and ADR 0002/0003/0004 constraints; independent model review not used.
+- **Acceptance check:** `listAgents`/`listCredentials` query explicit metadata columns ordered deterministically inside `withTenant` and return no token hash/plaintext; `listUserSessions` validates tenant user existence (missing/cross-tenant -> `UserNotFoundError`) and returns metadata only; CLI adds `agent:list`/`credential:list`/`user:session:list`/`user:session:revoke` with scripts; revoke-all uses existing idempotent `revokeUserSessions`, audits `user.sessions_revoked` only when rows revoked, never changes password or bumps authorization epoch; no schema/dependency/edge/HTTP/MCP contract changes.
+- **Findings:** No blocking or high-severity defects found.
+  - Low risk: `user:session:revoke` validates user existence by calling `listUserSessions` before revoking (extra SELECT in same tenant transaction) so typos/cross-tenant ids fail closed rather than silently reporting 0.
+  - Behavioral note: single-session admin revocation is intentionally not exposed; `revokeUserSession` audits as user logout and remains for HTTP logout only. Credential rotation and role assignment listing remain deferred.
+- **Validation evidence:** `pnpm verify` passed (architecture check, typecheck, 247 unit tests, 0 failures); Compose-network `auth`+`user-auth` 12/12; expanded 9-suite run 73/73. No migration applied.
+- **Follow-ups:** Commit locally; do not push without approval.
