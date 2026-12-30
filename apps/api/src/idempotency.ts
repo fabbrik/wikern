@@ -13,10 +13,19 @@
  * A replay carrying DIFFERENT content is a caller bug, not a retry, and is
  * rejected — serving the original response would answer a question that was not
  * asked.
+ *
+ * CONCURRENCY: two retries can arrive at once before either has stored its
+ * response. A pre-transaction lookup alone lets both pass and both execute the
+ * effect. `runIdempotent` therefore runs lookup, effect, and storage inside ONE
+ * tenant-scoped transaction, serialized per `(tenant, key)` with a
+ * transaction-scoped advisory lock. The loser waits, then sees the winner's
+ * committed row and replays it (or rejects a mismatched body) without touching
+ * domain tables. If the winner rolls back, the lock releases and the waiter
+ * becomes the executor.
  */
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { withTenant, type Queryable, type UnitOfWork } from '@waiqi/shared';
+import { withTenant, type PoolLike, type UnitOfWork } from '@waiqi/shared';
 import { createHash } from 'node:crypto';
 import { registerEnforcement } from './controls.ts';
 
@@ -34,9 +43,18 @@ export interface StoredResponse {
   readonly body: unknown;
 }
 
+export type IdempotentRunResult =
+  | { readonly kind: 'response'; readonly statusCode: number; readonly body: unknown }
+  | { readonly kind: 'mismatch' };
+
 function hashRequest(method: string, path: string, body: unknown): string {
   return createHash('sha256').update(`${method}|${path}|${JSON.stringify(body ?? null)}`, 'utf8').digest('hex');
 }
+
+// Transaction-scoped: released on COMMIT or ROLLBACK, so a crashed request never
+// leaves a stuck lock. Two hashes prevent unrelated tenant/key pairs from
+// colliding in the lock space more often than a single 64-bit hash would.
+const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text));`;
 
 const LOOKUP_SQL = `
   SELECT status_code, response_body, request_hash
@@ -46,50 +64,63 @@ const LOOKUP_SQL = `
 
 const STORE_SQL = `
   INSERT INTO idempotency_key (tenant_id, key, method, path, request_hash, status_code, response_body)
-  VALUES ($1, $2, $3, $4, $5, $6, $7)
-  ON CONFLICT (tenant_id, key) DO NOTHING;
+  VALUES ($1, $2, $3, $4, $5, $6, $7);
 `;
 
+interface IdempotencyRow {
+  status_code: number;
+  response_body: unknown;
+  request_hash: string;
+}
+
 /**
- * Look for a prior response under this key.
+ * Execute an idempotent operation in one tenant-scoped transaction.
  *
- * @returns the stored response to replay, `'mismatch'` if the key was reused with
- * different content, or `undefined` if this is the first use.
+ * The callback receives the transaction's unit of work so the effect and the
+ * stored response commit (or roll back) together. The callback MUST NOT write
+ * domain state that depends on having been the first caller; serialization is
+ * handled here before the callback is invoked.
+ *
+ * Domain errors thrown by `run` propagate after rolling back the transaction; a
+ * failed operation never stores a key.
  */
-export async function lookupIdempotent(
-  pool: Queryable,
+export async function runIdempotent(
+  pool: PoolLike,
   tenantId: string,
   key: string,
   request: FastifyRequest,
-): Promise<StoredResponse | 'mismatch' | undefined> {
+  run: (uow: UnitOfWork) => Promise<StoredResponse>,
+): Promise<IdempotentRunResult> {
   const expected = hashRequest(request.method, request.url, request.body);
 
   return withTenant(pool, tenantId, async (uow) => {
+    await uow.client.query(LOCK_SQL, [tenantId, key]);
+
     const found = (await uow.client.query(LOOKUP_SQL, [tenantId, key])) as {
-      rows: Array<{ status_code: number; response_body: unknown; request_hash: string }>;
+      rows: IdempotencyRow[];
     };
     const row = found.rows[0];
-    if (row === undefined) return undefined;
-    if (row.request_hash !== expected) return 'mismatch';
-    return { statusCode: row.status_code, body: row.response_body };
-  });
-}
+    if (row !== undefined) {
+      if (row.request_hash !== expected) return { kind: 'mismatch' };
+      return { kind: 'response', statusCode: row.status_code, body: row.response_body };
+    }
 
-export async function storeIdempotent(
-  uow: UnitOfWork,
-  key: string,
-  request: FastifyRequest,
-  response: StoredResponse,
-): Promise<void> {
-  await uow.client.query(STORE_SQL, [
-    uow.tenantId,
-    key,
-    request.method,
-    request.url,
-    hashRequest(request.method, request.url, request.body),
-    response.statusCode,
-    JSON.stringify(response.body),
-  ]);
+    const outcome = await run(uow);
+
+    // Inside the SAME transaction as the effect. Storing the key afterwards
+    // leaves a window where a crash duplicates the effect on retry.
+    await uow.client.query(STORE_SQL, [
+      uow.tenantId,
+      key,
+      request.method,
+      request.url,
+      expected,
+      outcome.statusCode,
+      JSON.stringify(outcome.body),
+    ]);
+
+    return { kind: 'response', statusCode: outcome.statusCode, body: outcome.body };
+  });
 }
 
 /** Reject a malformed key before it reaches SQL. */

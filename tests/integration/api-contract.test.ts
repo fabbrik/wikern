@@ -308,6 +308,72 @@ test('AC2: a REPLAYED key returns the original response without repeating the ef
   await worker.query('DELETE FROM organizations WHERE tenant_id = $1;', [NEW_TENANT]);
 });
 
+test('AC2: CONCURRENT requests with the same key execute the effect once and replay', async () => {
+  await worker.query('DELETE FROM idempotency_key WHERE tenant_id = $1;', [NEW_TENANT]);
+  await worker.query('DELETE FROM organizations WHERE tenant_id = $1;', [NEW_TENANT]);
+
+  const send = (name: string): Promise<{ status: number; body: string }> =>
+    app
+      .inject({
+        method: 'POST',
+        url: `${API_PREFIX}/organizations`,
+        headers: { [TENANT_HEADER]: NEW_TENANT, [IDEMPOTENCY_HEADER]: 'concurrent-same' },
+        payload: { name },
+      })
+      .then((r) => ({ status: r.statusCode, body: r.body }));
+
+  const [first, second] = await Promise.all([send('Concurrent Org'), send('Concurrent Org')]);
+
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.equal(second.body, first.body, 'the waiter must replay the winner response');
+  assert.equal(JSON.parse(first.body).name, 'Concurrent Org');
+
+  const orgs = await worker.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM organizations WHERE tenant_id = $1;',
+    [NEW_TENANT],
+  );
+  assert.equal(orgs.rows[0]?.n, 1, 'the effect must run once under concurrency');
+  const keys = await worker.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM idempotency_key WHERE tenant_id = $1;',
+    [NEW_TENANT],
+  );
+  assert.equal(keys.rows[0]?.n, 1);
+
+  await worker.query('DELETE FROM idempotency_key WHERE tenant_id = $1;', [NEW_TENANT]);
+  await worker.query('DELETE FROM organizations WHERE tenant_id = $1;', [NEW_TENANT]);
+});
+
+test('AC2: CONCURRENT requests with the same key and different content reject one without effect', async () => {
+  await worker.query('DELETE FROM idempotency_key WHERE tenant_id = $1;', [NEW_TENANT]);
+  await worker.query('DELETE FROM organizations WHERE tenant_id = $1;', [NEW_TENANT]);
+
+  const send = (name: string): Promise<{ status: number; body: string }> =>
+    app
+      .inject({
+        method: 'POST',
+        url: `${API_PREFIX}/organizations`,
+        headers: { [TENANT_HEADER]: NEW_TENANT, [IDEMPOTENCY_HEADER]: 'concurrent-diff' },
+        payload: { name },
+      })
+      .then((r) => ({ status: r.statusCode, body: r.body }));
+
+  const responses = await Promise.all([send('First Name'), send('Second Name')]);
+  const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
+  assert.deepEqual(statuses, [201, 409]);
+  const conflict = responses.find((r) => r.status === 409);
+  assert.equal((JSON.parse(conflict?.body ?? '{}') as { code?: string }).code, 'idempotency_key_reuse');
+
+  const orgs = await worker.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM organizations WHERE tenant_id = $1;',
+    [NEW_TENANT],
+  );
+  assert.equal(orgs.rows[0]?.n, 1, 'only the winning effect is stored');
+
+  await worker.query('DELETE FROM idempotency_key WHERE tenant_id = $1;', [NEW_TENANT]);
+  await worker.query('DELETE FROM organizations WHERE tenant_id = $1;', [NEW_TENANT]);
+});
+
 test('AC2: the same key with DIFFERENT content is rejected, not replayed', async () => {
   await worker.query('DELETE FROM idempotency_key WHERE tenant_id = $1;', [NEW_TENANT]);
   await worker.query('DELETE FROM organizations WHERE tenant_id = $1;', [NEW_TENANT]);

@@ -13,7 +13,7 @@ import { withTenant, audit } from '@waiqi/shared';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
 import { resolveTenant } from '../tenant-context.ts';
-import { lookupIdempotent, storeIdempotent, readKey } from '../idempotency.ts';
+import { runIdempotent, readKey } from '../idempotency.ts';
 
 const OrganizationSchema = Type.Object({
   id: Type.String({ format: 'uuid' }),
@@ -95,19 +95,9 @@ export function registerOrganizationRoutes(app: FastifyInstance, pool: pg.Pool):
           .send({ code: 'idempotency_key_required', correlationId: request.correlationId, retryable: false });
       }
 
-      const prior = await lookupIdempotent(pool, tenantId, key, request);
-      if (prior === 'mismatch') {
-        // Same key, different content: a caller bug, not a retry. Replaying the
-        // original would answer a question that was not asked.
-        return reply
-          .code(409)
-          .send({ code: 'idempotency_key_reuse', correlationId: request.correlationId, retryable: false });
-      }
-      if (prior !== undefined) return reply.code(prior.statusCode).send(prior.body);
-
       const { name } = request.body as { name: string };
 
-      const body = await withTenant(pool, tenantId, async (uow) => {
+      const outcome = await runIdempotent(pool, tenantId, key, request, async (uow) => {
         // Only ever creates within the caller's own tenant: the organization IS
         // the tenant boundary, and the CHECK constraint from Story 1.2 enforces
         // tenant_id = id.
@@ -130,7 +120,7 @@ export function registerOrganizationRoutes(app: FastifyInstance, pool: pg.Pool):
           });
         }
         const created = result.rows[0];
-        if (created === undefined) return undefined;
+        if (created === undefined) throw new Error('organization create returned no row');
 
         const response = {
           id: created.id,
@@ -138,14 +128,17 @@ export function registerOrganizationRoutes(app: FastifyInstance, pool: pg.Pool):
           createdAt: created.created_at.toISOString(),
         };
 
-        // Inside the SAME unit of work as the effect. Storing the key afterwards
-        // leaves a window where a crash duplicates the effect on retry.
-        await storeIdempotent(uow, key, request, { statusCode: 201, body: response });
-        return response;
+        return { statusCode: 201, body: response };
       });
 
-      if (body === undefined) return replyNotFound(request, reply);
-      return reply.code(201).send(body);
+      if (outcome.kind === 'mismatch') {
+        // Same key, different content: a caller bug, not a retry. Replaying the
+        // original would answer a question that was not asked.
+        return reply
+          .code(409)
+          .send({ code: 'idempotency_key_reuse', correlationId: request.correlationId, retryable: false });
+      }
+      return reply.code(outcome.statusCode).send(outcome.body);
     },
   );
 }

@@ -51,7 +51,7 @@ import {
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
 import { resolveTenant } from '../tenant-context.ts';
-import { lookupIdempotent, readKey, storeIdempotent } from '../idempotency.ts';
+import { readKey, runIdempotent } from '../idempotency.ts';
 
 const SourceSchema = Type.Object({
   id: Type.String({ format: 'uuid' }),
@@ -508,10 +508,10 @@ interface IdempotentResult {
 }
 
 /**
- * Run an idempotent unit of work. The stored response commits in the same
- * transaction as the effect, so a crash cannot leave a key without its effect
- * or vice versa. Replays return the original status and body; reusing a key
- * with different content is rejected.
+ * Run an idempotent unit of work through the shared helper. The stored response
+ * commits in the same transaction as the effect, serialized per (tenant, key)
+ * so concurrent retries cannot duplicate the effect. Replays return the original
+ * status and body; reusing a key with different content is rejected.
  */
 async function executeIdempotent(
   pool: pg.Pool,
@@ -521,21 +521,14 @@ async function executeIdempotent(
   reply: FastifyReply,
   run: (uow: UnitOfWork) => Promise<IdempotentResult>,
 ): Promise<FastifyReply> {
-  const prior = await lookupIdempotent(pool, tenantId, key, request);
-  if (prior === 'mismatch') {
-    return reply
-      .code(409)
-      .send(errorBody('idempotency_key_reuse', request.correlationId, false));
-  }
-  if (prior !== undefined) return reply.code(prior.statusCode).send(prior.body);
-
   try {
-    const result = await withTenant(pool, tenantId, async (uow) => {
-      const outcome = await run(uow);
-      await storeIdempotent(uow, key, request, outcome);
-      return outcome;
-    });
-    return reply.code(result.statusCode).send(result.body);
+    const outcome = await runIdempotent(pool, tenantId, key, request, run);
+    if (outcome.kind === 'mismatch') {
+      return reply
+        .code(409)
+        .send(errorBody('idempotency_key_reuse', request.correlationId, false));
+    }
+    return reply.code(outcome.statusCode).send(outcome.body);
   } catch (error) {
     return replyForDomainError(error, request, reply);
   }

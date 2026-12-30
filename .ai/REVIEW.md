@@ -18,7 +18,7 @@
 - **Reviewer:** Same-session review against story acceptance criteria and repository constraints; independent model review not used.
 - **Acceptance check:** Four endpoints delegate to `@waiqi/wiki` inside `withTenant`; schema validation/tenant gate/required idempotency key/rate limits/standard errors verified; deliberate `api -> wiki`/`api -> ingestion` edges keep graph acyclic; no schema/migration changes; tests cover loop, replay/reuse conflicts, stale edit, provenance, receipts, transactional outbox audit entries, and cross-tenant isolation; docs distinguish implemented behavior from limits.
 - **Findings:** No blocking or high-severity defects found.
-  - Low risk (pre-existing contract pattern): concurrent requests with the same idempotency key can both pass the pre-lookup; the idempotency insert uses `ON CONFLICT DO NOTHING`, so one effect may run without its response being the stored replay. Domain natural idempotency limits impact; matches `organizations.ts` behavior and can be hardened in a shared contract follow-up.
+  - Low risk (pre-existing contract pattern, **closed in STORY-0003**): concurrent requests with the same idempotency key could both pass the pre-lookup; the idempotency insert used `ON CONFLICT DO NOTHING`, so one effect could run without its response being the stored replay. Domain natural idempotency limited impact; resolved by shared `runIdempotent` serialization.
   - Low risk: `Import` of `SourceSummary` manually omits `content`; if `Source` gains metadata fields, serialization should be reviewed for parity with the schema.
   - Environment limitation: full `pnpm test:integration` could not run because `minio/mc` image pull is refused in this environment; targeted HTTP wiki API integration tests ran against Compose Postgres/Valkey and passed.
 - **Validation evidence:** `node --test tests/unit/wiki-api.test.ts` (5/5 pass); Compose-network `node --test --test-concurrency=1 tests/integration/wiki-api.test.ts` (2/2 pass); `pnpm verify` passed (architecture check, typecheck, 220 unit tests, 0 failures).
@@ -35,3 +35,14 @@
   - Environment limitation: full `pnpm test:integration` could not run because `minio/mc` image pull is refused; targeted Compose-network integration suite passed.
 - **Validation evidence:** `node --test tests/unit/wiki-api.test.ts` (9/9 pass); Compose-network `node --test --test-concurrency=1 tests/integration/wiki-api.test.ts` (3/3 pass); `pnpm verify` passed (architecture check, typecheck, 224 unit tests, 0 failures).
 - **Follow-ups:** Commit locally after final check; do not push without approval. Continue with auth/local tenant hardening or history/traversal endpoints per priority.
+
+## 2026-12-29 — STORY-0003 idempotency hardening
+
+- **Scope:** `apps/api/src/idempotency.ts`, `apps/api/src/routes/{wiki,organizations}.ts`, integration tests, CODE_MAP/TEST_STRATEGY/story/state/metrics/review.
+- **Reviewer:** Same-session review against story acceptance criteria; independent model review not used.
+- **Acceptance check:** Single shared helper wraps lookup/effect/store in one `withTenant` transaction serialized per `(tenant, key)` via transaction-scoped advisory lock; mismatch returns 409 without effect; rollback leaves no key; both routes refactored; no schema/edge/env changes.
+- **Findings:** No blocking or high-severity defects found.
+  - Low risk: advisory lock hash collisions can serialize unrelated keys (latency only, no correctness impact).
+  - Verified behavior: concurrent same-key requests both return 201 with identical body and one stored effect; concurrent same-key different bodies return [201, 409] with one effect; mismatch code is `idempotency_key_reuse`; existing replay/rollback/tenant tests still pass.
+- **Validation evidence:** `pnpm run typecheck`; `node --test tests/unit/wiki-api.test.ts` (9/9); Compose-network `tests/integration/api-contract.test.ts tests/integration/wiki-api.test.ts` (28/28); `pnpm verify` (architecture check, typecheck, 224 unit tests, 0 failures).
+- **Follow-ups:** Commit locally; do not push without approval.

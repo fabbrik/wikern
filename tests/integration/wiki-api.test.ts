@@ -444,6 +444,58 @@ test('HTTP wiki API enforces payload conflicts and tenant isolation', async () =
   assert.equal(sameSlugBody.page.versionNumber, 1);
 });
 
+test('concurrent idempotent wiki writes serialize without duplicate effects', async () => {
+  const payload = {
+    slug: 'concurrent-discovery',
+    title: 'Concurrent Discovery',
+    body: 'Written by concurrent retries.',
+  };
+  const [first, second] = await Promise.all([
+    post('/wiki/discoveries', TENANT_C, 'concurrent-write-key', payload),
+    post('/wiki/discoveries', TENANT_C, 'concurrent-write-key', payload),
+  ]);
+  assert.equal(first.statusCode, 201);
+  assert.equal(second.statusCode, 201);
+  assert.deepEqual(second.json(), first.json(), 'the waiter must replay the stored response');
+
+  const versions = await worker.query<{ n: number }>(
+    `SELECT count(*)::int AS n
+     FROM page_version v JOIN page p ON p.id = v.page_id
+     WHERE p.tenant_id = $1 AND p.slug = $2;`,
+    [TENANT_C, 'concurrent-discovery'],
+  );
+  assert.equal(versions.rows[0]?.n, 1, 'concurrent retries must not append a second version');
+  const keys = await worker.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM idempotency_key WHERE tenant_id = $1 AND key = $2;',
+    [TENANT_C, 'concurrent-write-key'],
+  );
+  assert.equal(keys.rows[0]?.n, 1);
+
+  // Different bodies under the same concurrent key: one effect, one mismatch.
+  const [one, two] = await Promise.all([
+    post('/wiki/discoveries', TENANT_C, 'concurrent-mismatch-key', {
+      slug: 'concurrent-mismatch',
+      title: 'Concurrent Mismatch',
+      body: 'First content.',
+    }),
+    post('/wiki/discoveries', TENANT_C, 'concurrent-mismatch-key', {
+      slug: 'concurrent-mismatch',
+      title: 'Concurrent Mismatch',
+      body: 'Second content.',
+    }),
+  ]);
+  assert.deepEqual([one.statusCode, two.statusCode].sort((a, b) => a - b), [201, 409]);
+  const conflict = one.statusCode === 409 ? one : two;
+  assertErrorShape(conflict.json(), 'idempotency_key_reuse');
+  const mismatchVersions = await worker.query<{ n: number }>(
+    `SELECT count(*)::int AS n
+     FROM page_version v JOIN page p ON p.id = v.page_id
+     WHERE p.tenant_id = $1 AND p.slug = $2;`,
+    [TENANT_C, 'concurrent-mismatch'],
+  );
+  assert.equal(mismatchVersions.rows[0]?.n, 1);
+});
+
 test('HTTP wiki reads: pages, versions, sources, receipts, provenance, and isolation', async () => {
   const key = (name: string): string => `http-read-${name}`;
 

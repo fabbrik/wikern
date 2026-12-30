@@ -3,9 +3,9 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** STORY-0001 HTTP wiki loop API `9e53526 Expose wiki loop through HTTP API` (prior: `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
+- **Last committed baseline:** STORY-0002 HTTP wiki reads `0757381 Expose wiki read and list helpers over HTTP` (prior: `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
 - **Framework installation:** completed and committed locally; nothing pushed.
-- **Latest feature slice (committed locally, not pushed):** STORY-0002 HTTP wiki read/list endpoints in `apps/api/src/routes/wiki.ts` (`GET /api/v1/wiki/{pages,pages/:slug,versions/:versionId,sources,receipts/:receiptId}`) with optional contract `querystring` schema support.
+- **Latest feature slice (committed locally, not pushed):** STORY-0003 idempotency hardening — shared `runIdempotent` in `apps/api/src/idempotency.ts` serializes lookup/effect/store inside one `withTenant` transaction per `(tenant, key)`; wiki and organizations routes both use it.
 - **Current capabilities:** wiki loop + stdio MCP server + HTTP wiki loop and read/list endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
 
 ## Decisions made (2026-12-29 framework install)
@@ -51,10 +51,24 @@
 - `pnpm verify` — architecture check passed, typecheck passed, 224 unit tests passed (0 failed).
 - Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image (documented environment constraint).
 
+## Decisions made (2026-12-29 STORY-0003 idempotency hardening)
+
+- One shared `runIdempotent(pool, tenantId, key, request, run)` runs lookup, effect, and response storage inside one `withTenant` transaction, serialized per `(tenant, key)` with `pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))`.
+- Concurrent same-key retries wait, then replay the committed stored response; mismatched content returns `409 idempotency_key_reuse` without effect; rollback leaves no key.
+- Removed split pre-transaction lookup/store helpers; no schema, edge, or env changes.
+
+## Validation (STORY-0003)
+
+- `pnpm run typecheck` passed.
+- `node --test tests/unit/wiki-api.test.ts` — 9 passed, 0 failed.
+- Compose-network integration `tests/integration/api-contract.test.ts tests/integration/wiki-api.test.ts` — 28 passed, 0 failed (adds concurrent same-key/different-content tests for organizations and wiki routes).
+- `pnpm verify` — architecture check passed, typecheck passed, 224 unit tests passed (0 failed).
+- Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image.
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 and STORY-0002 slices are committed locally; push requires explicit approval.
+- STORY-0001, STORY-0002, and STORY-0003 slices are committed locally; push requires explicit approval.
 - Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
 
 ## Blockers

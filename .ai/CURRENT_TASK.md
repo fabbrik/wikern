@@ -1,33 +1,34 @@
 # Current Task
 
-- **Task ID:** 2026-12-29-story-0002-http-wiki-reads
-- **Title:** Expose wiki read/list helpers over HTTP
+- **Task ID:** 2026-12-29-story-0003-idempotency-hardening
+- **Title:** Harden idempotency-key execution against concurrent duplicates
 - **Status:** Completed
 - **Track:** B — Feature
 - **Workflow:** `.ai/workflows/FEATURE.md`
-- **Story:** `docs/stories/STORY-0002-http-wiki-reads.md`
-- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/CODE_MAP.md` API/wiki rows, story template), L2 (`apps/api/src/{contract,server,tenant-context}.ts`, `routes/{organizations,wiki}.ts`, `apps/mcp/src/{operations,tools}.ts`, `packages/{knowledge,ingestion,retrieval}/src/index.ts` and internal read helpers/errors, existing wiki API tests).
+- **Story:** `docs/stories/STORY-0003-idempotency-hardening.md`
+- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/CODE_MAP.md` API row), L2 (`apps/api/src/{idempotency,contract,routes/wiki,routes/organizations}.ts`, `migrations/0005_idempotency.sql`, `packages/shared/src/tenant.ts`, integration API contract tests).
 
 ## Objective
 
-Add tenant-scoped HTTP read/list endpoints for pages, versions, sources, and retrieval receipts with contract validation, natural idempotency, rate limits, standard errors, and tests; no schema or domain behavior changes.
+Make idempotency-key execution atomic and concurrency-safe through one shared helper used by all `key-required` routes.
 
 ## Acceptance criteria
 
-All criteria in `docs/stories/STORY-0002-http-wiki-reads.md` are verified (evidence recorded there and in `.ai/STATE.md`).
+All criteria in `docs/stories/STORY-0003-idempotency-hardening.md` are verified.
 
 ## Modified files
 
-- Updated: `apps/api/src/contract.ts` (optional `querystring` schema), `apps/api/src/routes/wiki.ts` (five GET endpoints + serializers + receipt 404 mapping), `tests/unit/wiki-api.test.ts`, `tests/integration/wiki-api.test.ts`, `README.md`, `docs/{CODE_MAP,ARCHITECTURE,PRD,PROJECT_CONTEXT,TEST_STRATEGY}.md`, `docs/stories/README.md`, `.ai/{CURRENT_TASK,STATE,METRICS,REVIEW}.md`
-- Added: `docs/stories/STORY-0002-http-wiki-reads.md`
+- Updated: `apps/api/src/idempotency.ts`, `apps/api/src/routes/{wiki,organizations}.ts`, `tests/integration/{api-contract,wiki-api}.test.ts`, `docs/{CODE_MAP,TEST_STRATEGY}.md`, `docs/stories/README.md`, `.ai/{CURRENT_TASK,STATE,METRICS,REVIEW}.md`
+- Added: `docs/stories/STORY-0003-idempotency-hardening.md`
 
 ## Validation
 
+- `pnpm run typecheck` passed
 - `node --test tests/unit/wiki-api.test.ts`: 9 passed, 0 failed
-- `tests/integration/wiki-api.test.ts` via Compose network: 3 passed, 0 failed
-- `pnpm verify`: see `.ai/STATE.md` for exact result
+- Compose-network integration `api-contract.test.ts` + `wiki-api.test.ts`: 28 passed, 0 failed
+- `pnpm verify`: architecture check passed, typecheck passed, 224 unit tests passed (0 failed)
 - Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image
 
 ## Remaining work / next action
 
-- Local commit for this slice; nothing pushed. Next slices: authentication/local tenant hardening, HTTP page history/graph traversal, or shared idempotency-helper hardening as prioritized.
+- Commit locally; then STORY-0004 HTTP page history/graph traversal; authentication ADR/design decision after that. Nothing pushed.

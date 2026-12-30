@@ -12,3 +12,4 @@ Active task summary lives in `.ai/CURRENT_TASK.md`; durable state/handoff lives 
 
 - [STORY-0001 — Expose the framework-neutral wiki loop over HTTP](STORY-0001-http-wiki-api.md)
 - [STORY-0002 — Expose wiki read/list helpers over HTTP](STORY-0002-http-wiki-reads.md)
+- [STORY-0003 — Harden idempotency-key execution against concurrent duplicates](STORY-0003-idempotency-hardening.md)
