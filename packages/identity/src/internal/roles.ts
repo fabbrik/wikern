@@ -83,6 +83,10 @@ export interface RoleAssignment {
   readonly assignedBy: string;
 }
 
+export interface RoleAssignmentListing extends RoleAssignment {
+  readonly roleName: string;
+}
+
 interface RoleRow {
   id: string;
   tenant_id: string;
@@ -438,6 +442,69 @@ export async function assignRoleToUser(
     assignedAt: row.assigned_at,
     assignedBy: row.assigned_by,
   };
+}
+
+interface AssignmentListingRow {
+  role_id: string;
+  role_name: string;
+  principal_id: string;
+  assigned_at: Date;
+  assigned_by: string;
+}
+
+const SELECT_AGENT_ASSIGNMENTS_SQL = `
+  SELECT ar.role_id, r.name AS role_name, ar.agent_id AS principal_id,
+         ar.assigned_at, ar.assigned_by
+  FROM agent_role ar
+  JOIN role r ON r.tenant_id = ar.tenant_id AND r.id = ar.role_id
+  WHERE ar.tenant_id = $1;
+`;
+
+const SELECT_USER_ASSIGNMENTS_SQL = `
+  SELECT ur.role_id, r.name AS role_name, ur.user_id AS principal_id,
+         ur.assigned_at, ur.assigned_by
+  FROM user_role ur
+  JOIN role r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+  WHERE ur.tenant_id = $1;
+`;
+
+/**
+ * List role assignments in the caller's tenant for agents and users, including
+ * role names, ordered deterministically. Read-only; no secrets are involved.
+ */
+export async function listRoleAssignments(
+  uow: UnitOfWork,
+): Promise<RoleAssignmentListing[]> {
+  const agentRows = (await uow.client.query(SELECT_AGENT_ASSIGNMENTS_SQL, [
+    uow.tenantId,
+  ])) as { rows: AssignmentListingRow[] };
+  const userRows = (await uow.client.query(SELECT_USER_ASSIGNMENTS_SQL, [
+    uow.tenantId,
+  ])) as { rows: AssignmentListingRow[] };
+
+  const toListing = (
+    row: AssignmentListingRow,
+    principalType: 'agent' | 'user',
+  ): RoleAssignmentListing => ({
+    tenantId: uow.tenantId,
+    roleId: row.role_id,
+    roleName: row.role_name,
+    principalId: row.principal_id,
+    principalType,
+    assignedAt: row.assigned_at,
+    assignedBy: row.assigned_by,
+  });
+
+  return [
+    ...agentRows.rows.map((row) => toListing(row, 'agent')),
+    ...userRows.rows.map((row) => toListing(row, 'user')),
+  ].sort(
+    (left, right) =>
+      left.assignedAt.getTime() - right.assignedAt.getTime() ||
+      left.roleId.localeCompare(right.roleId) ||
+      left.principalType.localeCompare(right.principalType) ||
+      left.principalId.localeCompare(right.principalId),
+  );
 }
 
 const DELETE_AGENT_ROLE_SQL = `

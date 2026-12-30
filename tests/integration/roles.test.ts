@@ -31,6 +31,7 @@ import {
   createUserSession,
   getAuthorizationEpoch,
   issueCredential,
+  listRoleAssignments,
   listRoles,
   listUsers,
   removeRoleFromAgent,
@@ -809,5 +810,123 @@ test('CLI role lifecycle updates scopes, unassigns roles, lists users/roles, and
     agentCase.after.allows('wiki.page.list'),
     true,
     'no-role agent falls back to credential scopes per ADR 0003',
+  );
+});
+
+
+test('role assignment listing exposes agent and user grants and is tenant-isolated', async () => {
+  const setup = await withTenant(pool, TENANT_A, async (uow) => {
+    const role = await createRole(uow, {
+      name: `assignment-listing-${Date.now()}`,
+      scopes: ['wiki.page.list'],
+    });
+    const agent = await createAgent(uow, { name: 'Assigned Listing Agent' });
+    const user = await createUser(uow, { name: 'Assigned Listing User' });
+    await assignRoleToAgent(uow, { agentId: agent.id, roleId: role.id });
+    await assignRoleToUser(uow, { userId: user.id, roleId: role.id });
+    return { role, agent, user };
+  });
+  const tenantB = await withTenant(pool, TENANT_B, async (uow) => {
+    const role = await createRole(uow, {
+      name: `assignment-listing-b-${Date.now()}`,
+      scopes: ['wiki.page.list'],
+    });
+    const agent = await createAgent(uow, { name: 'Tenant B Listing Agent' });
+    await assignRoleToAgent(uow, { agentId: agent.id, roleId: role.id });
+    return { role, agent };
+  });
+
+  const assignmentsA = await withTenant(pool, TENANT_A, (uow) => listRoleAssignments(uow));
+  const agentAssignment = assignmentsA.find(
+    (assignment) =>
+      assignment.roleId === setup.role.id &&
+      assignment.principalType === 'agent' &&
+      assignment.principalId === setup.agent.id,
+  );
+  const userAssignment = assignmentsA.find(
+    (assignment) =>
+      assignment.roleId === setup.role.id &&
+      assignment.principalType === 'user' &&
+      assignment.principalId === setup.user.id,
+  );
+  assert.ok(agentAssignment !== undefined);
+  assert.equal(agentAssignment.roleName, setup.role.name);
+  assert.equal(agentAssignment.tenantId, TENANT_A);
+  assert.equal(agentAssignment.assignedBy, 'system');
+  assert.ok(agentAssignment.assignedAt instanceof Date);
+  assert.ok(userAssignment !== undefined);
+  assert.equal(userAssignment.roleName, setup.role.name);
+  assert.equal(assignmentsA.some((assignment) => assignment.roleId === tenantB.role.id), false);
+
+  const assignmentsB = await withTenant(pool, TENANT_B, (uow) => listRoleAssignments(uow));
+  assert.ok(
+    assignmentsB.some(
+      (assignment) =>
+        assignment.roleId === tenantB.role.id &&
+        assignment.principalType === 'agent' &&
+        assignment.principalId === tenantB.agent.id,
+    ),
+  );
+  assert.equal(assignmentsB.some((assignment) => assignment.roleId === setup.role.id), false);
+
+  const cliOut = await runCli(['role:assignment:list', '--tenant', TENANT_A]);
+  assert.equal(cliOut['tenantId'], TENANT_A);
+  assert.equal(typeof cliOut['authorizationEpoch'], 'number');
+  const listed = cliOut['assignments'] as Array<Record<string, unknown>>;
+  const listedAgent = listed.find(
+    (assignment) =>
+      assignment['roleId'] === setup.role.id &&
+      assignment['principalType'] === 'agent' &&
+      assignment['principalId'] === setup.agent.id,
+  );
+  assert.ok(listedAgent !== undefined);
+  assert.deepEqual(Object.keys(listedAgent).sort(), [
+    'assignedAt',
+    'assignedBy',
+    'principalId',
+    'principalType',
+    'roleId',
+    'roleName',
+  ]);
+  assert.equal(listedAgent['roleName'], setup.role.name);
+  assert.ok(!Number.isNaN(Date.parse(String(listedAgent['assignedAt']))));
+  assert.ok(
+    listed.some(
+      (assignment) =>
+        assignment['roleId'] === setup.role.id &&
+        assignment['principalType'] === 'user' &&
+        assignment['principalId'] === setup.user.id,
+    ),
+  );
+  assert.ok(!JSON.stringify(cliOut).includes(tenantB.role.id));
+
+  const removed = await runCli([
+    'role:unassign',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    setup.role.id,
+    '--user-id',
+    setup.user.id,
+  ]);
+  assert.equal(removed['removed'], true);
+  const afterRemove = await runCli(['role:assignment:list', '--tenant', TENANT_A]);
+  const afterListed = afterRemove['assignments'] as Array<Record<string, unknown>>;
+  assert.equal(
+    afterListed.some(
+      (assignment) =>
+        assignment['roleId'] === setup.role.id &&
+        assignment['principalType'] === 'user' &&
+        assignment['principalId'] === setup.user.id,
+    ),
+    false,
+  );
+  assert.ok(
+    afterListed.some(
+      (assignment) =>
+        assignment['roleId'] === setup.role.id &&
+        assignment['principalType'] === 'agent' &&
+        assignment['principalId'] === setup.agent.id,
+    ),
   );
 });

@@ -59,6 +59,7 @@ export {
   listUsers,
   assignRoleToAgent,
   assignRoleToUser,
+  listRoleAssignments,
   removeRoleFromAgent,
   removeRoleFromUser,
   RoleNotFoundError,
@@ -68,6 +69,7 @@ export {
   type Role,
   type AppUser,
   type RoleAssignment,
+  type RoleAssignmentListing,
   type CreateRoleInput,
 } from './internal/roles.ts';
 

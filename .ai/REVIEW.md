@@ -150,3 +150,15 @@
   - Behavioral note: single-session admin revocation is intentionally not exposed; `revokeUserSession` audits as user logout and remains for HTTP logout only. Credential rotation and role assignment listing remain deferred.
 - **Validation evidence:** `pnpm verify` passed (architecture check, typecheck, 247 unit tests, 0 failures); Compose-network `auth`+`user-auth` 12/12; expanded 9-suite run 73/73. No migration applied.
 - **Follow-ups:** Commit locally; do not push without approval.
+
+
+## 2026-12-30 — STORY-0012 role assignment inspection CLI
+
+- **Scope:** `packages/identity/src/{index,internal/roles}.ts`, `apps/worker/src/identity-cli.ts`, root/worker manifests, `tests/integration/roles.test.ts`, README/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/PRD/PROJECT_CONTEXT/ADR 0003/adr index/stories/STORY-0012/`.ai`.
+- **Reviewer:** Same-session review against STORY-0012 acceptance criteria and ADR 0003 constraints; independent model review not used.
+- **Acceptance check:** `listRoleAssignments` returns tenant-scoped agent/user assignments with role names, timestamps, and assignedBy; joins include tenant equality and run inside `withTenant` under forced tenant RLS; deterministic ordering by assignedAt/roleId/principalType/principalId; CLI `role:assignment:list --tenant` plus scripts outputs metadata and authorization epoch; no secrets/schema/edges/HTTP/MCP changes; docs/state updated.
+- **Findings:** No blocking or high-severity defects found.
+  - Low risk: listing performs two SELECTs (agent_role and user_role joined to role) and merges/sorts in memory; acceptable for operator CLI scale and intentionally uncached.
+  - Behavioral note: `assignedBy` currently records `'system'` for CLI/system assignments; listing surfaces it as stored without interpretation.
+- **Validation evidence:** `pnpm verify` passed (architecture check, typecheck, 247 unit tests, 0 failures); Compose-network `roles` 6/6; expanded 9-suite run 74/74. No migration applied.
+- **Follow-ups:** Commit locally; do not push without approval.

@@ -13,6 +13,7 @@
  *   pnpm identity:role:set-scopes -- --tenant <uuid> --role <role-id> --scope <scopes>
  *   pnpm identity:role:unassign -- --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>
  *   pnpm identity:role:list -- --tenant <uuid>
+ *   pnpm identity:role:assignment:list -- --tenant <uuid>
  *   pnpm identity:user:create -- --tenant <uuid> --name <name> [--email <address> --password-stdin]
  *   pnpm identity:user:set-password -- --tenant <uuid> --user-id <uuid> --password-stdin
  *   pnpm identity:user:list -- --tenant <uuid>
@@ -46,6 +47,7 @@ import {
   issueCredential,
   listAgents,
   listCredentials,
+  listRoleAssignments,
   listRoles,
   listUserSessions,
   listUsers,
@@ -127,6 +129,7 @@ const COMMANDS = new Set([
   'role:set-scopes',
   'role:unassign',
   'role:list',
+  'role:assignment:list',
   'user:create',
   'user:set-password',
   'user:list',
@@ -138,7 +141,7 @@ async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (command === undefined || !COMMANDS.has(command)) {
     throw new Error(
-      'command must be one of "issue", "revoke", "agent:list", "credential:list", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "user:create", "user:set-password", "user:list", "user:session:list", or "user:session:revoke"',
+      'command must be one of "issue", "revoke", "agent:list", "credential:list", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "role:assignment:list", "user:create", "user:set-password", "user:list", "user:session:list", or "user:session:revoke"',
     );
   }
   const flags = parseFlags(rest);
@@ -355,6 +358,30 @@ async function main(): Promise<void> {
             name: role.name,
             scopes: role.scopes,
             createdAt: role.createdAt.toISOString(),
+          })),
+        }),
+      );
+      return;
+    }
+
+    if (command === 'role:assignment:list') {
+      rejectUnknown(flags, ['tenant']);
+      const tenantId = required(flags, 'tenant');
+      const result = await withTenant(pool, tenantId, async (uow) => ({
+        assignments: await listRoleAssignments(uow),
+        authorizationEpoch: await getAuthorizationEpoch(uow),
+      }));
+      console.log(
+        JSON.stringify({
+          tenantId,
+          authorizationEpoch: result.authorizationEpoch,
+          assignments: result.assignments.map((assignment) => ({
+            roleId: assignment.roleId,
+            roleName: assignment.roleName,
+            principalType: assignment.principalType,
+            principalId: assignment.principalId,
+            assignedAt: assignment.assignedAt.toISOString(),
+            assignedBy: assignment.assignedBy,
           })),
         }),
       );

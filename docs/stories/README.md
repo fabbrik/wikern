@@ -21,3 +21,4 @@ Active task summary lives in `.ai/CURRENT_TASK.md`; durable state/handoff lives 
 - [STORY-0009 — User password authentication and tenant-scoped sessions](STORY-0009-user-authentication-sessions.md) *(Completed — ADR 0004 implemented; HTTP local password login/sessions, MCP remains agent-only)*
 - [STORY-0010 — Complete local identity administration lifecycle](STORY-0010-identity-administration-lifecycle.md) *(Completed — CLI role scope updates, unassignment, and role/user listing within ADR 0003)*
 - [STORY-0011 — Identity inspection and admin session revocation CLI](STORY-0011-identity-inspection-session-administration.md) *(Completed — metadata-only agent/credential/session listing and admin revoke-all-sessions CLI within ADR 0002/0004)*
+- [STORY-0012 — Role assignment inspection CLI](STORY-0012-role-assignment-inspection.md) *(Completed — read-only tenant role assignment listing with role names within ADR 0003)*

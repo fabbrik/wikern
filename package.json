@@ -28,6 +28,7 @@
     "identity:role:set-scopes": "node apps/worker/src/identity-cli.ts role:set-scopes",
     "identity:role:unassign": "node apps/worker/src/identity-cli.ts role:unassign",
     "identity:role:list": "node apps/worker/src/identity-cli.ts role:list",
+    "identity:role:assignment:list": "node apps/worker/src/identity-cli.ts role:assignment:list",
     "identity:user:create": "node apps/worker/src/identity-cli.ts user:create",
     "identity:user:set-password": "node apps/worker/src/identity-cli.ts user:set-password",
     "identity:user:list": "node apps/worker/src/identity-cli.ts user:list",

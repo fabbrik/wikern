@@ -14,6 +14,7 @@
     "identity:role:set-scopes": "node src/identity-cli.ts role:set-scopes",
     "identity:role:unassign": "node src/identity-cli.ts role:unassign",
     "identity:role:list": "node src/identity-cli.ts role:list",
+    "identity:role:assignment:list": "node src/identity-cli.ts role:assignment:list",
     "identity:user:create": "node src/identity-cli.ts user:create",
     "identity:user:set-password": "node src/identity-cli.ts user:set-password",
     "identity:user:list": "node src/identity-cli.ts user:list",
