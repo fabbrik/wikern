@@ -2,7 +2,7 @@
 
 - **Task ID:** 2026-12-30-story-0014-role-deletion-cli
 - **Title:** Role deletion CLI (STORY-0014 within ADR 0003)
-- **Status:** Completed, validated, and committed locally on `main`; not pushed (push requires explicit approval)
+- **Status:** Completed, validated, and committed locally on `main` as `c8f785d`; not pushed (push requires explicit approval)
 - **Track:** B — Feature
 - **Workflow:** `.ai/workflows/FEATURE.md`
 - **Story:** `docs/stories/STORY-0014-role-deletion-cli.md`
