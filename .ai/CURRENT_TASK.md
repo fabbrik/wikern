@@ -31,4 +31,4 @@ All criteria in `docs/stories/STORY-0004-http-history-traversal.md` are verified
 
 ## Remaining work / next action
 
-- Commit locally; then decide authentication architecture via Track C ADR (identity schema, credential/session/agent tokens, config secrets, enforcement of declared auth/authorization). Product roadmap items (stale/conflict detection, maintenance workflows, connectors) need scoping. Nothing pushed.
+- Story 4 is committed locally. Proposed `docs/adr/0002-authentication-principal-model.md` awaits human approval and answers to its open questions before any Track C auth implementation. Product roadmap items (stale/conflict detection, maintenance workflows, connectors) need scoping. Nothing pushed.

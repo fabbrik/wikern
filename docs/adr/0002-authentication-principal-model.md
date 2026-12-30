@@ -1,0 +1,64 @@
+# ADR 0002 — Authenticate request principals with tenant-bound hashed credentials
+
+- **Status:** Proposed (requires human approval before implementation)
+- **Date:** 2026-12-29
+- **Deciders:** Repository maintainer(s)
+- **Related:** `apps/api/src/tenant-context.ts`, `apps/api/src/controls.ts`, `packages/identity`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, Track C story required before coding
+
+## Context
+
+- HTTP endpoints currently resolve the tenant from `X-Waiqi-Tenant-Id` only when `ALLOW_HEADER_TENANT=true`; `loadConfig` refuses that flag in production. MCP takes `--tenant <uuid>` at launch. Both are explicitly temporary stand-ins and neither surface is safe to expose publicly.
+- `apps/api/src/controls.ts` marks `auth` and `authorization` as unenforced (owned by planned Story 2.3 / Story 3.2). Every non-public endpoint declares `auth: 'session'` and an authorization rule, but only validation, idempotency, and rate limits are enforced today.
+- `@waiqi/identity` is a placeholder boundary and no identity/credential tables exist in migrations `0001`–`0012`.
+- Request-path credentials (`waiqi_app`) are RLS-constrained and may not bypass tenant isolation (AD-5/AD-6). Resolving a credential therefore needs a tenant context before any row lookup, without creating an unscoped credential table.
+
+## Proposed decision
+
+Implement authentication in bounded stages, starting with agent API credentials owned by `@waiqi/identity`.
+
+1. **Identity schema owned by `@waiqi/identity`** (new forward migration, every table tenant-scoped with ENABLE + FORCE RLS and a tenant policy):
+   - `agent` (id, tenant_id, name, created_at) for the acting agent principal.
+   - `agent_credential` (id, tenant_id, agent_id, label, token_hash, expires_at, revoked_at, created_at) with unique `(tenant_id, token_hash)`. Only the digest is stored; plaintext is returned once at issuance.
+   - Credential issuance/revocation writes audit entries via `@waiqi/audit` inside the same transaction. Credentials are revocable, not silently deleted.
+2. **Opaque tenant-bound token format:** e.g. `waiqi_v1_<tenant-uuid>_<base64url(32 random bytes)>`. The tenant id is not a secret; it lets the request path open `withTenant(pool, tenantId)` before hashing/looking up the secret. An invalid/unknown/revoked/expired credential always yields the standard `401 unauthenticated` shape with a uniform path (no tenant existence oracle beyond the caller-supplied id).
+3. **HTTP authentication flow:** protected routes require `Authorization: Bearer <token>` in production. A valid credential yields a request principal `{ tenantId, actorType: 'agent', actorId, credentialId }`; handlers use that tenant and agent id (wiki writes attribute to the real agent instead of `DEFAULT_AGENT_ID`). A conflicting tenant header is rejected rather than silently trusted. `ALLOW_HEADER_TENANT` remains a development/test-only stand-in, still refused in production.
+4. **Control honesty:** flip `CONTROL_STATUS.auth.enforced` to true only after every non-public route enforces credential resolution through one shared path. Keep `authorization` marked unenforced until effective permissions/scopes are enforced (Story 3.2), or explicitly include credential scopes in the same story if approved.
+5. **Provisioning:** an explicit local/admin CLI issues and revokes credentials (using worker/admin database capability, with audit); no unauthenticated bootstrap endpoint is exposed. Token plaintext is printed once and never logged.
+6. **MCP follow-up:** after HTTP enforcement, `apps/mcp` accepts the same credential (via launcher/environment) and treats `--tenant` as a development-only stand-in.
+
+## Consequences
+
+### Positive
+
+- Removes the authorization bypass from production request paths and gives each agent a real, revocable identity with an audit trail.
+- Keeps RLS intact: no unscoped credential lookup table and no request-path RLS bypass.
+- Supports deterministic tests for missing/invalid/revoked/expired/cross-tenant credentials and preserves the single error shape.
+
+### Negative / risks
+
+- One extra credential lookup per authenticated request; requires careful uniform 401 timing/body behavior.
+- Adds a migration, `api -> identity` dependency edge, credential lifecycle/provisioning tooling, and test/setup updates.
+- Tenant id is visible in token strings; it is not treated as a secret, but logs must still avoid full tokens.
+
+### Neutral
+
+- Opaque DB-backed credentials are simpler to revoke than stateless JWTs but require database availability for authentication.
+
+## Alternatives considered
+
+- **Keep header/CLI tenant trust:** rejected — complete authorization bypass.
+- **Signed stateless JWT:** deferred — requires secret/key management and revocation design; opaque credentials provide instant revocation with existing Postgres.
+- **External OIDC/identity provider:** deferred — external dependency and configuration not needed for first-party agents; can be added as an adapter later.
+- **Single unscoped credential lookup table:** rejected — violates tenant-scoped table/RLS policy.
+
+## Open questions requiring approval
+
+1. Approve the opaque tenant-bound agent credential model (or choose OIDC/JWT first)?
+2. For the first implementation slice, should credential issuance be a CLI using worker/admin DB credentials, or a separate admin bootstrap flow?
+3. Should the first slice enforce credential scopes (and mark `authorization` enforced) or keep authorization pending Story 3.2?
+4. Should MCP credential support land in the same story or a follow-up?
+
+## Validation / follow-up
+
+- Do not implement until this ADR is accepted by a human (Track C).
+- Required once approved: migration RLS checks, `@waiqi/identity` unit tests, API/unit/integration tests for credential lifecycle and cross-tenant denial, production config refusal tests, updated runbooks/docs/CODE_MAP, and full targeted integration plus `pnpm verify`.

@@ -82,7 +82,8 @@
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
 - STORY-0001 through STORY-0004 are committed locally; push requires explicit approval.
-- Authentication/principal resolution remains the gated `ALLOW_HEADER_TENANT` stand-in; needs Track C ADR and explicit scope decision (identity schema/credential model) before implementation.
+- Authentication/principal resolution remains the gated `ALLOW_HEADER_TENANT` stand-in; proposed decision is drafted in `docs/adr/0002-authentication-principal-model.md` (Status: Proposed) and awaits human approval/open-question answers before implementation.
+- Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
 - Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
 
 ## Blockers
@@ -91,4 +92,4 @@
 
 ## Next action
 
-Next development slice: decide authentication architecture (ADR: identity tables, credential/session/agent token model, config secrets, enforcement of declared auth/authorization) or product roadmap items (stale/conflict detection, maintenance workflows, connectors) per priority. Do not expose API/MCP publicly until auth lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+Review and decide on proposed `docs/adr/0002-authentication-principal-model.md` (open questions: credential model approval, provisioning mechanism, scope enforcement timing, MCP timing). After acceptance, open a Track C story for identity credentials/auth enforcement. Do not expose API/MCP publicly until auth lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
