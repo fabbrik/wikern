@@ -3,9 +3,10 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** `9f94fc9 Enforce credential scope authorization` (STORY-0006; prior `3074d67` bearer auth, `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`). Pushed through `9f94fc9`.
-- **Framework installation:** completed and committed locally (`813203a`).
-- **Latest slice (implemented/validated, local commit pending):** STORY-0007 Stage 3 MCP credential authentication and per-tool action scopes — optional `WIKERN_AGENT_TOKEN` config for role `mcp`, `apps/mcp/src/auth.ts` startup auth + per-call re-auth/scope check, gated dev `--tenant` only with `ALLOW_HEADER_TENANT=true`, new unit/integration coverage.
+- **Last committed baseline:** `4e2c059 Authenticate MCP server with agent credentials and scopes` (STORY-0007; prior `9f94fc9` STORY-0006 scoped authorization, `3074d67` bearer auth, `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`). Pushed through `4e2c059`; CI for `9f94fc9` passed.
+- **Framework installation:** completed and committed/pushed with setup (`813203a`).
+- **Latest slice (committed/pushed):** STORY-0007 Stage 3 MCP credential authentication and per-tool action scopes — optional `WIKERN_AGENT_TOKEN` config for role `mcp`, `apps/mcp/src/auth.ts` startup auth + per-call re-auth/scope check, gated dev `--tenant` only with `ALLOW_HEADER_TENANT=true`, new unit/integration coverage.
+- **Current stage (planning, not implemented):** ADR 0003 proposed (users, roles, effective permission sets, authorization epoch) and STORY-0008 drafted as blocked pending maintainer approval. No code/migration changed.
 - **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool scopes + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with per-action credential scope authorization + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass scopes locally; users/roles/ACLs future).
 
 ## Decisions made (2026-12-29 framework install)
@@ -143,10 +144,19 @@
 - Compose-network integration: `tests/integration/mcp-auth.test.ts` — 4 passed, 0 failed; `wiki-loop` + `mcp-official-client` + `auth` — 7 passed, 0 failed.
 - Full `pnpm test:integration` not run (`minio/mc` image unavailable; `local-environment` needs Docker CLI in test container).
 
+## Decisions made (2026-12-29 ADR 0003 / STORY-0008 planning draft)
+
+- Drafted `docs/adr/0003-users-roles-effective-permissions.md` as **Proposed** (requires explicit human approval before Track C implementation) and `docs/stories/STORY-0008-users-roles-effective-permissions.md` as Draft (blocked on ADR approval). No code, migrations, tests, or behavior changed.
+- Proposed model: migration `0015` adds tenant-scoped forced-RLS `app_user`, `role`, `role_scope`, `agent_role`, `user_role`, and one-row-per-tenant `authorization_epoch`; `@wikern/identity` remains sole writer with scope validation, same-transaction epoch bump, and audit events.
+- Proposed effective-decision semantics: agent with no role assignments keeps credential-scope behavior; agent with roles requires both role-union and credential scopes (intersection); users use role-union; empty grants fail closed; wildcards evaluated with `allowsAction`; resolution inside the existing request/call transaction returns `authorizationEpoch`, fails closed, no caching/fallback.
+- Proposed CLI additions: `identity:role:create`, `identity:role:assign`, `identity:user:create` (no login/sessions, no seeded roles, no per-resource ACLs, no `UnitOfWork` widening yet).
+- Open approval questions recorded in ADR 0003: agent semantics, user scope of first slice, built-in roles, epoch granularity, ACL deferral.
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 through STORY-0006 and project rename are committed and pushed through `9f94fc9`; STORY-0007 is committed locally pending explicit push approval.
+- STORY-0001 through STORY-0007 and project rename are committed and pushed through `4e2c059`.
+- ADR 0003 / STORY-0008 are drafts awaiting maintainer approval (recommended defaults in ADR 0003); do not implement before approval.
 - User/session/role/effective permission-set/per-resource ACL models remain unimplemented; a `*` credential acts across its tenant, and the gated dev fallback (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypasses scopes locally. Preview must not be exposed publicly until full identity exists.
 - `CONTROL_STATUS.audit` remains unenforced (audit calls are handler/domain conventions pending enforcement design).
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
@@ -158,4 +168,4 @@
 
 ## Next action
 
-Next options: user/role/effective permission-set model, define product roadmap stories (stale/conflict detection, maintenance workflows, connectors), or credential rotation/admin API. Keep API/MCP private until full identity lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+Await maintainer approval of ADR 0003 (or answers to its five approval questions) before implementing STORY-0008. If deferred, alternatives are product roadmap stories (stale/conflict detection, maintenance workflows, connectors) or credential rotation/admin API. Keep API/MCP private until full identity lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.

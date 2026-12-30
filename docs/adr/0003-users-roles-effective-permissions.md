@@ -1,0 +1,117 @@
+# ADR 0003 — Users, roles, and effective permission sets for action authorization
+
+- **Status:** Proposed (requires human approval before implementation)
+- **Date:** 2026-12-29
+- **Deciders:** Repository maintainer(s)
+- **Related:** ADR 0002 (stages 1–3 implemented), `packages/identity`, `packages/shared/src/repository.ts`, `apps/api/src/auth.ts`, `apps/mcp/src/auth.ts`, `apps/worker/src/identity-cli.ts`, `docs/runbooks/permission-service-fails.md`, `docs/runbooks/permission-change-mid-flight.md`, `docs/stories/STORY-0008-users-roles-effective-permissions.md`
+
+## Context
+
+Today both request surfaces authenticate agent bearer credentials and authorize each action against the credential's `scopes` array (`*`, exact action, or `prefix.*`). `@wikern/identity` owns `agent` and `agent_credential` (migrations 0013/0014); there are no `app_user`, role, assignment, or authorization-epoch tables. The HTTP contract preHandler and the MCP per-call authorizer both call `allowsAction(scopes, action)`.
+
+Remaining gaps recorded in README/PRD/ADR 0002/ARCHITECTURE and the permission runbooks:
+
+- No user principal or role hierarchy; a credential granted `*` can call every action in its tenant.
+- No effective permission-set administration or version/epoch to fence stale projections (runbooks NFR-41 / AD-24).
+- Authorization must fail **closed** (NFR-39) and must not leak resource existence (FR-212).
+- `migrations/0002_tenant_baseline.sql` deliberately forbids page-level/classification predicates in RLS; those belong in the Permission Service (AD-4).
+- `packages/shared/src/repository.ts` marks the future widening to an effective permission set, but currently `UnitOfWork` carries only `tenantId`.
+- Dev fallbacks (`ALLOW_HEADER_TENANT` HTTP header / MCP `--tenant`) remain local-only and bypass credential scope checks; production refuses them.
+
+Implementing a full user session/identity-provider stack and per-resource ACLs in one step would mix unrelated security surfaces. This ADR scopes the role/effective-permission model first and keeps existing agent credential behavior working.
+
+## Proposed decision
+
+Adopt a tenant-scoped role and effective permission-set model owned by `@wikern/identity`, introduced in one forward migration (`0015`) and rolled out behind the existing authorization enforcement points.
+
+### 1. Data model (tenant-scoped, forced RLS)
+
+All tables carry `tenant_id` with `ENABLE` + `FORCE ROW LEVEL SECURITY` and the standard `tenant_isolation` policy matching migrations 0002/0013/0014.
+
+- `app_user` — `id`, `tenant_id`, `name`/`email` (non-secret profile fields), `created_at`. Admin-provisioned identity; authentication/login is out of scope for the first slice.
+- `role` — `id`, `tenant_id`, `name` (unique per tenant), `created_at`.
+- `role_scope` — `tenant_id`, `role_id`, `scope` (validated with the same scope grammar as credential scopes: `*`, exact action, or `prefix.*`). Unique `(role_id, scope)`.
+- `agent_role` and `user_role` — explicit assignments `(tenant_id, principal_id, role_id, assigned_at, assigned_by)` with foreign keys to the owning agent/user and role, and `ON DELETE CASCADE` to the tenant/principal. Separate join tables keep real foreign keys (no polymorphic ids).
+- `authorization_epoch` — one row per tenant (`tenant_id` primary key, `epoch bigint NOT NULL DEFAULT 0`, `updated_at`). Every mutation of roles, role scopes, assignments, credential scopes, or credential revocation that affects effective permissions bumps the epoch **in the same transaction** as the change. Identity creates the row lazily (`INSERT ... ON CONFLICT DO NOTHING`) before bumping so it does not depend on another package writing it.
+
+No built-in/superuser role is seeded; a tenant without role assignments remains fail-closed for role-based access. Role names such as `reader`/`editor`/`admin` are operator conventions created through the CLI.
+
+### 2. Effective permission resolution
+
+Add an `EffectivePermissionSet` result in `@wikern/identity` carrying the principal, resolved scope decision, and `authorizationEpoch`. Authorization evaluates an action with a `allows(action)` predicate rather than flattening wildcard sets into a losing intersection:
+
+- **Agent with no role assignments:** credential scopes alone (backward-compatible with ADR 0002 stage 2/3).
+- **Agent with ≥1 role assignment:** action is allowed only when the union of assigned role scopes allows it **and** the credential scopes allow it. Credential scopes therefore cap a role grant (a read-only credential cannot exercise a write role); an empty/grant-empty role fails closed.
+- **User principal:** union of assigned role scopes (when user authentication lands; user resolution can be unit/integration tested via the identity seam first).
+
+Resolution happens inside the request/call tenant transaction and fails closed on lookup error; it does not fall back to cached or default-allow decisions. Each MCP tool call and each HTTP request resolves the current permission set, so role/credential changes apply immediately (well within the runbook's 60-second propagation intent). `authorizationEpoch` is returned with the decision so future cached/projected data can carry and compare it; this slice does not materialize permission caches.
+
+The existing enforcement points remain the single gate: HTTP contract preHandler (`apps/api/src/auth.ts`) and MCP per-call authorizer (`apps/mcp/src/auth.ts`) consume the effective permission set instead of raw credential scopes. `UnitOfWork`/`withScope` is **not** widened in this slice; per-resource filtering seams remain deferred with per-resource ACLs.
+
+### 3. Provisioning and administration
+
+Extend the worker-environment CLI (`apps/worker/src/identity-cli.ts`, RLS-respecting `DATABASE_URL` inside `withTenant`) with explicit local/admin commands:
+
+- `identity:role:create --tenant <uuid> --name <name> --scope <scopes>`
+- `identity:role:assign --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>`
+- `identity:user:create --tenant <uuid> --name <name>`
+- keep `identity:issue` / `identity:revoke`; credential issuance without a role still works as today.
+
+Every mutation writes an audit event in the same transaction and returns structured JSON. No unauthenticated bootstrap endpoint is added.
+
+### 4. Failure, error, and fallback behavior
+
+- Permission resolution/lookup failure denies the action (fail closed) and maps to the standard error shape without revealing resource existence (NFR-39, FR-212); it never falls back to cached decisions or default-allow.
+- Denied authenticated principals keep the existing `403 forbidden` standard shape; invalid/expired/revoked credentials keep `401 unauthenticated` / MCP `unauthenticated`.
+- The gated dev fallback (`ALLOW_HEADER_TENANT=true`, HTTP tenant header / MCP `--tenant`) retains its local bypass semantics for now and remains refused in production; removing it remains a follow-up after all clients/tests migrate.
+
+### 5. Deferred stages (explicit non-goals)
+
+- User login/session/password/SSO/OAuth flows, browser sessions, and user self-service — require a separate decision/story.
+- Per-resource ACLs, spaces/collections, classification/confidentiality filters, and RLS predicate changes — require a separate ADR/story; RLS stays tenant-only.
+- Permission caching/materialized projections, role hierarchy inheritance, and role administration API/UI.
+- Credential rotation/admin API and removing the dev fallback.
+
+## Consequences
+
+### Positive
+
+- Users and agents get a real action-level role model with an auditable, versioned effective permission set; wildcard credentials alone no longer define the whole authorization policy.
+- Backward compatible: existing agents/credentials without role assignments keep working unchanged.
+- Immediate revocation/role-change propagation without a cache, and an epoch ready for future projection fencing.
+- Reuses existing RLS, tenant transaction, error-shape, and CLI conventions; no RLS weakening or cross-package writes.
+
+### Negative / risks
+
+- Two transactions/extra queries per request to resolve roles + epoch; acceptable at current scale, caching can be added later with epoch fencing.
+- The agent "no roles = credential scopes; with roles = intersection" rule has a transitional edge; documented and covered by tests.
+- Admin CLI creates users/roles before a user login path exists; UI/session work remains before human users can use the system directly.
+- Runbooks `permission-service-fails` / `permission-change-mid-flight` remain partially forward-looking (no separate service, no alerting) and must keep honest reachability labels.
+
+### Neutral
+
+- Roles are tenant-scoped action grants only; resource-level authorization remains tenant-wide until a later ACL stage.
+- No built-in roles are seeded, so operators must provision roles deliberately.
+
+## Alternatives considered
+
+- **Keep credential scopes only for everyone:** rejected — does not model users/roles, effective permission sets, or revocation epochs required by the PRD/runbooks.
+- **Effective scopes = credential scopes ∪ role scopes (additive):** rejected for agents because a narrowed read-only credential could still exercise write scopes granted by a role; intersection preserves least privilege.
+- **Flatten wildcard sets to a concrete action list:** rejected — intersection of wildcard patterns does not compose cleanly; evaluate the two grants with `allowsAction` at decision time.
+- **Widen `UnitOfWork`/`withScope` to require the effective permission set now:** deferred — large cross-package signature ripple with no per-resource filtering yet; keep authorization at surfaces for this slice.
+- **Add user sessions/passwords/OIDC in this story:** rejected — separate security surface and decision; admin-provisioned users suffice to build the model and resolution seam now.
+- **Put ACL predicates in RLS:** rejected by AD-5/0002 baseline — would duplicate the permission model into database policies.
+
+## Approval questions (recommended defaults)
+
+1. **Agent effective semantics:** roles ∩ credential scopes when role assignments exist; credential scopes alone when none (recommended). Alternative: additive union.
+2. **Users in first slice:** admin-provisioned `app_user` + role assignments only; login/sessions/OIDC in a separate ADR/story (recommended).
+3. **Built-in roles:** none seeded; roles created by CLI (recommended). Alternative: seed `reader`/`editor`/`admin`.
+4. **Epoch granularity:** one monotonic tenant `authorization_epoch` bumped in the same transaction on permission mutations (recommended); per-principal epoch later if needed.
+5. **Scope of ACLs:** action-level permissions for the tenant only; per-resource ACLs/spaces/collections deferred (recommended).
+
+## Validation / follow-up
+
+- Requires explicit human approval of the questions above before implementation (Track C).
+- Validation after implementation: migration 0015 on local Postgres + RLS checks; unit tests for role scope validation, effective decision semantics (legacy/intersection/wildcards/empty/fail-closed), epoch bump + audit; integration tests for role CRUD/assign CLI, HTTP + MCP allow/deny after role/credential changes, cross-tenant isolation, revoke/expiry, and dev-fallback refusal in production; `pnpm verify`; targeted Compose-network suites.
+- Update ADR/README/PRD/ARCHITECTURE/CODE_MAP/TEST_STRATEGY/runbook reachability and `.ai` state when implemented.

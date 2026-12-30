@@ -5,7 +5,8 @@ This directory stores standalone ADRs for decisions that affect architecture, se
 ## Files
 
 - [0001 — Adopt lightweight BMAD Lean development framework](0001-bmad-lean-framework.md)
-- [0002 — Authenticate request principals with tenant-bound hashed credentials](0002-authentication-principal-model.md) *(Proposed — requires human approval)*
+- [0002 — Authenticate request principals with tenant-bound hashed credentials](0002-authentication-principal-model.md) *(Accepted — stages 1–3 implemented in STORY-0005/0006/0007; user/role models remain planned)*
+- [0003 — Users, roles, and effective permission sets for action authorization](0003-users-roles-effective-permissions.md) *(Proposed — requires human approval; blocked story STORY-0008)*
 
 ## Existing architecture decisions referenced in code
 

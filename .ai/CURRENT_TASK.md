@@ -1,35 +1,31 @@
 # Current Task
 
-- **Task ID:** 2026-12-29-story-0007-mcp-credential-auth
-- **Title:** Authenticate the MCP server with agent credentials and scopes
-- **Status:** Completed (local commit pending; not pushed)
-- **Track:** C — Architecture/security (ADR 0002 Stage 3)
-- **Workflow:** `.ai/workflows/ARCHITECTURE.md` + `.ai/workflows/FEATURE.md`
-- **Story:** `docs/stories/STORY-0007-mcp-credential-auth.md`
-- **ADR:** `docs/adr/0002-authentication-principal-model.md`
-- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002, CODE_MAP), L2 (`apps/mcp/src/*`, `packages/identity/src/*`, `packages/shared/src/config.ts`, tests).
+- **Task ID:** 2026-12-29-adr-0003-story-0008-planning
+- **Title:** Plan users, roles, and effective permission sets (ADR 0003 + STORY-0008)
+- **Status:** Draft — blocked on maintainer approval of ADR 0003; not implemented
+- **Track:** C — Architecture/security
+- **Workflow:** `.ai/workflows/ARCHITECTURE.md`
+- **Story:** `docs/stories/STORY-0008-users-roles-effective-permissions.md`
+- **ADR:** `docs/adr/0003-users-roles-effective-permissions.md` (Proposed)
+- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002, `docs/PRD.md`, `docs/runbooks/permission-*`), L2 (`packages/identity/*`, `packages/shared/src/repository.ts`, `apps/{api,mcp,worker}/src/*`, `migrations/0013/0014`).
 
 ## Objective
 
-Authenticate the stdio MCP server with the same tenant-bound agent credentials and scopes as the HTTP API, failing closed on invalid startup auth and re-authenticating/checking scopes per tool call.
+Produce a reviewable architecture decision and scoped story for adding admin-provisioned users, roles, role scope grants, role assignments, an effective permission set, and a per-tenant authorization epoch to action-level authorization on HTTP and MCP, without starting implementation before approval.
 
-## Acceptance criteria
+## Deliverables
 
-All criteria in `docs/stories/STORY-0007-mcp-credential-auth.md` are verified.
-
-## Modified/added files
-
-- Added: `apps/mcp/src/auth.ts`, `tests/unit/mcp-auth.test.ts`, `tests/integration/mcp-auth.test.ts`, `docs/stories/STORY-0007-mcp-credential-auth.md`
-- Updated: `apps/mcp/src/main.ts`, `apps/mcp/package.json`, `packages/shared/src/config.ts`, `infrastructure/ci/check-architecture.ts`, `pnpm-lock.yaml`, `tests/unit/config.test.ts`, `tests/integration/{wiki-loop,mcp-official-client}.test.ts`, `examples/shared.ts`, `.env.example`, README/docs/ADR/stories/state/metrics/review.
+- Added `docs/adr/0003-users-roles-effective-permissions.md` (Proposed; five approval questions with recommendations).
+- Added `docs/stories/STORY-0008-users-roles-effective-permissions.md` (Draft, blocked on ADR approval; acceptance criteria, scope/non-goals, validation plan).
+- Updated `docs/adr/README.md`, `.ai/STATE.md`, `.ai/CURRENT_TASK.md`.
 
 ## Validation
 
-- `pnpm run check:architecture`: passed
-- `pnpm run typecheck`: passed
-- Unit targeted: `mcp-auth`, `config`, `mcp-protocol` passed; full `pnpm verify`: **236 unit tests passed (0 failed)**
-- Compose-network integration: `mcp-auth` — **4 passed, 0 failed**; `wiki-loop` + `mcp-official-client` + `auth` — **7 passed, 0 failed**
-- Full `pnpm test:integration` not run: `minio/mc` unavailable; `local-environment` needs Docker CLI in test container
+- Planning/docs-only change: no application code, migrations, tests, config, or dependencies changed.
+- `pnpm verify` not required/re-run for docs-only edits; previous STORY-0007 validation remains green (236 unit tests, targeted Compose-network integration) and `4e2c059` is pushed.
+- Checked migration conventions against `0013_identity_credentials.sql` and `0014_credential_scopes.sql`; ADR respects AD-5 (tenant-only RLS) and AD-9 (`@wikern/identity` sole writer).
 
 ## Remaining work / next action
 
-- Commit STORY-0007 locally; no push without explicit approval. Next options: user/role/effective permission-set model, product roadmap story scoping (stale/conflict detection, maintenance workflows, connectors), or credential rotation/admin API.
+- Commit this planning draft locally; do not push without explicit approval.
+- Await maintainer answers to ADR 0003 approval questions. If approved, convert STORY-0008 to Ready and implement migration 0015 + identity effective permissions + HTTP/MCP wiring + CLI + tests.
