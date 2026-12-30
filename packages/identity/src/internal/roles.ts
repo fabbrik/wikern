@@ -228,7 +228,7 @@ export async function setRoleScopes(
   uow: UnitOfWork,
   roleId: string,
   scopes: readonly string[],
-): Promise<void> {
+): Promise<readonly string[]> {
   assertUuid(roleId, 'roleId');
   const normalized = normalizeScopes(scopes, { allowEmpty: true });
 
@@ -251,6 +251,8 @@ export async function setRoleScopes(
     resourceId: roleId,
     changedFields: ['scopes'],
   });
+
+  return normalized;
 }
 
 const INSERT_USER_SQL = `
@@ -436,4 +438,88 @@ export async function assignRoleToUser(
     assignedAt: row.assigned_at,
     assignedBy: row.assigned_by,
   };
+}
+
+const DELETE_AGENT_ROLE_SQL = `
+  DELETE FROM agent_role
+  WHERE tenant_id = $1 AND agent_id = $2 AND role_id = $3
+  RETURNING role_id;
+`;
+
+const DELETE_USER_ROLE_SQL = `
+  DELETE FROM user_role
+  WHERE tenant_id = $1 AND user_id = $2 AND role_id = $3
+  RETURNING role_id;
+`;
+
+/**
+ * Remove a role assignment from an agent. Removing an absent assignment is
+ * idempotent and does not bump the epoch or write another audit entry.
+ */
+export async function removeRoleFromAgent(
+  uow: UnitOfWork,
+  input: { readonly agentId: string; readonly roleId: string },
+): Promise<boolean> {
+  const agentId = assertUuid(input.agentId, 'agentId');
+  const roleId = assertUuid(input.roleId, 'roleId');
+
+  const agent = (await uow.client.query(SELECT_AGENT_SQL, [agentId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (agent.rows[0] === undefined) throw new AgentNotFoundError(agentId);
+  await assertRoleExists(uow, roleId);
+
+  const deleted = (await uow.client.query(DELETE_AGENT_ROLE_SQL, [
+    uow.tenantId,
+    agentId,
+    roleId,
+  ])) as { rows: Array<{ role_id: string }> };
+  if (deleted.rows[0] === undefined) return false;
+
+  await bumpAuthorizationEpoch(uow);
+  await audit(uow, {
+    actorType: 'system',
+    actorId: 'system',
+    action: 'agent_role.unassigned',
+    resourceType: 'agent_role',
+    resourceId: `${agentId}:${roleId}`,
+    changedFields: ['agent_id', 'role_id'],
+  });
+  return true;
+}
+
+/**
+ * Remove a role assignment from a user. Removing an absent assignment is
+ * idempotent and does not bump the epoch or write another audit entry.
+ */
+export async function removeRoleFromUser(
+  uow: UnitOfWork,
+  input: { readonly userId: string; readonly roleId: string },
+): Promise<boolean> {
+  const userId = assertUuid(input.userId, 'userId');
+  const roleId = assertUuid(input.roleId, 'roleId');
+
+  const user = (await uow.client.query(SELECT_USER_SQL, [userId])) as {
+    rows: Array<{ id: string }>;
+  };
+  if (user.rows[0] === undefined) throw new UserNotFoundError(userId);
+  await assertRoleExists(uow, roleId);
+
+  const deleted = (await uow.client.query(DELETE_USER_ROLE_SQL, [
+    uow.tenantId,
+    userId,
+    roleId,
+  ])) as { rows: Array<{ role_id: string }> };
+  if (deleted.rows[0] === undefined) return false;
+
+  await bumpAuthorizationEpoch(uow);
+  await audit(uow, {
+    actorType: 'system',
+    actorId: 'system',
+    action: 'user_role.unassigned',
+    resourceType: 'user_role',
+    resourceId: `${userId}:${roleId}`,
+    changedFields: ['user_id', 'role_id'],
+  });
+  return true;
 }

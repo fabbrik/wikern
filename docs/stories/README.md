@@ -19,3 +19,4 @@ Active task summary lives in `.ai/CURRENT_TASK.md`; durable state/handoff lives 
 - [STORY-0007 — Authenticate the MCP server with agent credentials and tool scopes](STORY-0007-mcp-credential-auth.md)
 - [STORY-0008 — Implement users, roles, and effective permission sets](STORY-0008-users-roles-effective-permissions.md)
 - [STORY-0009 — User password authentication and tenant-scoped sessions](STORY-0009-user-authentication-sessions.md) *(Completed — ADR 0004 implemented; HTTP local password login/sessions, MCP remains agent-only)*
+- [STORY-0010 — Complete local identity administration lifecycle](STORY-0010-identity-administration-lifecycle.md) *(Completed — CLI role scope updates, unassignment, and role/user listing within ADR 0003)*

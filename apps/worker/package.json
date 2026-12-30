@@ -9,8 +9,12 @@
     "identity:revoke": "node src/identity-cli.ts revoke",
     "identity:role:create": "node src/identity-cli.ts role:create",
     "identity:role:assign": "node src/identity-cli.ts role:assign",
+    "identity:role:set-scopes": "node src/identity-cli.ts role:set-scopes",
+    "identity:role:unassign": "node src/identity-cli.ts role:unassign",
+    "identity:role:list": "node src/identity-cli.ts role:list",
     "identity:user:create": "node src/identity-cli.ts user:create",
-    "identity:user:set-password": "node src/identity-cli.ts user:set-password"
+    "identity:user:set-password": "node src/identity-cli.ts user:set-password",
+    "identity:user:list": "node src/identity-cli.ts user:list"
   },
   "dependencies": {
     "@wikern/audit": "workspace:*",

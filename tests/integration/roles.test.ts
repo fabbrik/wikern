@@ -28,12 +28,16 @@ import {
   createAgent,
   createRole,
   createUser,
+  createUserSession,
   getAuthorizationEpoch,
   issueCredential,
   listRoles,
   listUsers,
+  removeRoleFromAgent,
+  removeRoleFromUser,
   resolveEffectivePermissionSet,
   setRoleScopes,
+  setUserPassword,
 } from '../../packages/identity/src/index.ts';
 import { loadConfig, withTenant } from '../../packages/shared/src/index.ts';
 
@@ -324,6 +328,16 @@ test('identity rejects invalid scope names and duplicate role names', async () =
       ),
     /agent not found/,
   );
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        removeRoleFromUser(uow, {
+          userId: '018f3a1c-0000-7000-8000-00000000ffff',
+          roleId: '018f3a1c-0000-7000-8000-00000000eeee',
+        }),
+      ),
+    UserNotFoundError,
+  );
 });
 
 test('roles, users, assignments, and epochs are tenant-isolated by RLS', async () => {
@@ -590,5 +604,210 @@ test('CLI role/user/assign commands and HTTP enforce role ∩ credential permiss
         userId,
       ]),
     /provide exactly one of --agent-id or --user-id/,
+  );
+});
+
+test('CLI role lifecycle updates scopes, unassigns roles, lists users/roles, and revokes access', async () => {
+  const loginUser = await withTenant(pool, TENANT_A, async (uow) => {
+    const user = await createUser(uow, {
+      name: 'Lifecycle Login User',
+      email: 'lifecycle-login@example.com',
+    });
+    await setUserPassword(uow, user.id, 'lifecycle horse battery staple');
+    const session = await createUserSession(uow, user.id);
+    return { user, token: session.token };
+  });
+  const createdUser = await runCli([
+    'user:create',
+    '--tenant',
+    TENANT_A,
+    '--name',
+    'Lifecycle CLI User',
+  ]);
+  const cliUserId = createdUser['userId'] as string;
+
+  const roleOut = await runCli([
+    'role:create',
+    '--tenant',
+    TENANT_A,
+    '--name',
+    'cli-lifecycle-role',
+    '--scope',
+    'wiki.page.list',
+  ]);
+  const roleId = roleOut['roleId'] as string;
+  const epochAfterRole = roleOut['authorizationEpoch'] as number;
+
+  const assignOut = await runCli([
+    'role:assign',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    roleId,
+    '--user-id',
+    loginUser.user.id,
+  ]);
+  assert.equal(assignOut['authorizationEpoch'], epochAfterRole + 1);
+
+  const allowedBefore = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(loginUser.token),
+  });
+  assert.equal(allowedBefore.statusCode, 200, allowedBefore.body);
+
+  const narrowed = await runCli([
+    'role:set-scopes',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    roleId,
+    '--scope',
+    'wiki.page.read',
+  ]);
+  assert.deepEqual(narrowed['scopes'], ['wiki.page.read']);
+  assert.equal(narrowed['authorizationEpoch'], (assignOut['authorizationEpoch'] as number) + 1);
+
+  const deniedAfterNarrow = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(loginUser.token),
+  });
+  assert.equal(deniedAfterNarrow.statusCode, 403);
+  assert.equal((deniedAfterNarrow.json() as { code: string }).code, 'forbidden');
+
+  const restored = await runCli([
+    'role:set-scopes',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    roleId,
+    '--scope',
+    'wiki.page.list,wiki.page.list',
+  ]);
+  assert.deepEqual(restored['scopes'], ['wiki.page.list']);
+  assert.equal(restored['authorizationEpoch'], (narrowed['authorizationEpoch'] as number) + 1);
+
+  const allowedAfterRestore = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(loginUser.token),
+  });
+  assert.equal(allowedAfterRestore.statusCode, 200, allowedAfterRestore.body);
+
+  const listedRoles = await runCli(['role:list', '--tenant', TENANT_A]);
+  const listedRole = (listedRoles['roles'] as Array<Record<string, unknown>>).find(
+    (role) => role['roleId'] === roleId,
+  );
+  assert.deepEqual(listedRole?.['scopes'], ['wiki.page.list']);
+  assert.equal(typeof listedRole?.['createdAt'], 'string');
+  assert.equal(listedRoles['authorizationEpoch'], restored['authorizationEpoch']);
+
+  const listedUsers = await runCli(['user:list', '--tenant', TENANT_A]);
+  const users = listedUsers['users'] as Array<Record<string, unknown>>;
+  const listedLoginUser = users.find((user) => user['userId'] === loginUser.user.id);
+  assert.equal(listedLoginUser?.['email'], 'lifecycle-login@example.com');
+  assert.deepEqual(Object.keys(listedLoginUser ?? {}).sort(), [
+    'createdAt',
+    'email',
+    'name',
+    'userId',
+  ]);
+  assert.equal(users.some((user) => user['userId'] === cliUserId), true);
+  assert.ok(!JSON.stringify(listedUsers).includes('scrypt$'));
+  assert.ok(!JSON.stringify(listedUsers).includes(loginUser.token));
+
+  const unassigned = await runCli([
+    'role:unassign',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    roleId,
+    '--user-id',
+    loginUser.user.id,
+  ]);
+  assert.equal(unassigned['removed'], true);
+  assert.equal(unassigned['authorizationEpoch'], (restored['authorizationEpoch'] as number) + 1);
+
+  const deniedAfterUnassign = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(loginUser.token),
+  });
+  assert.equal(deniedAfterUnassign.statusCode, 403);
+
+  const repeatedUnassign = await runCli([
+    'role:unassign',
+    '--tenant',
+    TENANT_A,
+    '--role',
+    roleId,
+    '--user-id',
+    loginUser.user.id,
+  ]);
+  assert.equal(repeatedUnassign['removed'], false);
+  assert.equal(repeatedUnassign['authorizationEpoch'], unassigned['authorizationEpoch']);
+
+  const unassignAudit = await worker.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM outbox
+     WHERE tenant_id = $1
+       AND kind = 'audit'
+       AND payload->>'action' = 'user_role.unassigned'
+       AND payload->>'resourceId' = $2;`,
+    [TENANT_A, `${loginUser.user.id}:${roleId}`],
+  );
+  assert.equal(unassignAudit.rows[0]?.count, 1);
+
+  const agentCase = await withTenant(pool, TENANT_A, async (uow) => {
+    const agent = await createAgent(uow, { name: 'Lifecycle Agent' });
+    const issued = await issueCredential(uow, {
+      agentId: agent.id,
+      label: 'lifecycle-agent',
+      scopes: ['wiki.page.list'],
+    });
+    const agentRole = await createRole(uow, {
+      name: 'cli-lifecycle-agent-role',
+      scopes: ['wiki.page.list'],
+    });
+    await assignRoleToAgent(uow, { agentId: agent.id, roleId: agentRole.id });
+    const before = await resolveEffectivePermissionSet(uow, {
+      kind: 'agent',
+      agentId: agent.id,
+      credentialId: issued.credential.id,
+      credentialScopes: issued.credential.scopes,
+    });
+    const epochBeforeRemove = await getAuthorizationEpoch(uow);
+    const removed = await removeRoleFromAgent(uow, { agentId: agent.id, roleId: agentRole.id });
+    const epochAfterRemove = await getAuthorizationEpoch(uow);
+    const repeated = await removeRoleFromAgent(uow, { agentId: agent.id, roleId: agentRole.id });
+    const epochAfterRepeat = await getAuthorizationEpoch(uow);
+    const after = await resolveEffectivePermissionSet(uow, {
+      kind: 'agent',
+      agentId: agent.id,
+      credentialId: issued.credential.id,
+      credentialScopes: issued.credential.scopes,
+    });
+    return {
+      roleId: agentRole.id,
+      before,
+      after,
+      removed,
+      repeated,
+      epochBeforeRemove,
+      epochAfterRemove,
+      epochAfterRepeat,
+    };
+  });
+  assert.deepEqual(agentCase.before.roleIds, [agentCase.roleId]);
+  assert.equal(agentCase.removed, true);
+  assert.equal(agentCase.repeated, false);
+  assert.equal(agentCase.epochAfterRemove, agentCase.epochBeforeRemove + 1);
+  assert.equal(agentCase.epochAfterRepeat, agentCase.epochAfterRemove);
+  assert.deepEqual(agentCase.after.roleIds, []);
+  assert.equal(
+    agentCase.after.allows('wiki.page.list'),
+    true,
+    'no-role agent falls back to credential scopes per ADR 0003',
   );
 });

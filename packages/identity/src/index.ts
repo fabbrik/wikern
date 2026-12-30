@@ -57,6 +57,8 @@ export {
   listUsers,
   assignRoleToAgent,
   assignRoleToUser,
+  removeRoleFromAgent,
+  removeRoleFromUser,
   RoleNotFoundError,
   UserNotFoundError,
   RoleNameConflictError,

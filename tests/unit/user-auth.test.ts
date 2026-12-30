@@ -72,7 +72,8 @@ test('scrypt password hashes encode parameters/salt and verify with timing-safe 
   assert.equal(await verifyUserPassword(pass, 'not-a-hash'), false);
   assert.equal(await verifyUserPassword(pass, `scrypt$1$8$1$c2FsdA$aGFzaA`), false);
   assert.equal(await verifyUserPassword(pass, `scrypt$16384$8$1$!!$!!`), false);
-  assert.equal(await verifyUserPassword(pass, `${hash.slice(0, -1)}A`), false);
+  const tamperedLast = hash.endsWith('A') ? 'B' : 'A';
+  assert.equal(await verifyUserPassword(pass, `${hash.slice(0, -1)}${tamperedLast}`), false);
   assert.equal(await verifyUserPassword(pass, null), false);
   assert.equal(await verifyUserPassword('x'.repeat(PASSWORD_MAX_LENGTH + 1), hash), false);
 });

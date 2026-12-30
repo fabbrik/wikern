@@ -8,8 +8,12 @@
  *   pnpm identity:revoke -- --tenant <uuid> --credential <uuid>
  *   pnpm identity:role:create -- --tenant <uuid> --name <name> --scope <scopes>
  *   pnpm identity:role:assign -- --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>
+ *   pnpm identity:role:set-scopes -- --tenant <uuid> --role <role-id> --scope <scopes>
+ *   pnpm identity:role:unassign -- --tenant <uuid> --role <role-id> --agent-id <uuid> | --user-id <uuid>
+ *   pnpm identity:role:list -- --tenant <uuid>
  *   pnpm identity:user:create -- --tenant <uuid> --name <name> [--email <address> --password-stdin]
  *   pnpm identity:user:set-password -- --tenant <uuid> --user-id <uuid> --password-stdin
+ *   pnpm identity:user:list -- --tenant <uuid>
  *
  * `--scope` is a comma-separated list of endpoint actions (`wiki.page.read`),
  * namespace wildcards (`wiki.*`), or `*`. Scopes are required and stored with
@@ -36,7 +40,12 @@ import {
   createUser,
   getAuthorizationEpoch,
   issueCredential,
+  listRoles,
+  listUsers,
+  removeRoleFromAgent,
+  removeRoleFromUser,
   revokeCredential,
+  setRoleScopes,
   setUserPassword,
 } from '@wikern/identity';
 
@@ -105,15 +114,19 @@ const COMMANDS = new Set([
   'revoke',
   'role:create',
   'role:assign',
+  'role:set-scopes',
+  'role:unassign',
+  'role:list',
   'user:create',
   'user:set-password',
+  'user:list',
 ]);
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (command === undefined || !COMMANDS.has(command)) {
     throw new Error(
-      'command must be one of "issue", "revoke", "role:create", "role:assign", "user:create", or "user:set-password"',
+      'command must be one of "issue", "revoke", "role:create", "role:assign", "role:set-scopes", "role:unassign", "role:list", "user:create", "user:set-password", or "user:list"',
     );
   }
   const flags = parseFlags(rest);
@@ -221,6 +234,100 @@ async function main(): Promise<void> {
           assignedAt: result.assignment.assignedAt.toISOString(),
           assignedBy: result.assignment.assignedBy,
           authorizationEpoch: result.authorizationEpoch,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'role:set-scopes') {
+      rejectUnknown(flags, ['tenant', 'role', 'scope']);
+      const tenantId = required(flags, 'tenant');
+      const roleId = required(flags, 'role');
+      const scopes = parseScopeFlag(flags);
+      const result = await withTenant(pool, tenantId, async (uow) => {
+        const normalizedScopes = await setRoleScopes(uow, roleId, scopes);
+        const authorizationEpoch = await getAuthorizationEpoch(uow);
+        return { scopes: normalizedScopes, authorizationEpoch };
+      });
+      console.log(
+        JSON.stringify({
+          tenantId,
+          roleId,
+          scopes: result.scopes,
+          authorizationEpoch: result.authorizationEpoch,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'role:unassign') {
+      rejectUnknown(flags, ['tenant', 'role', 'agent-id', 'user-id']);
+      const tenantId = required(flags, 'tenant');
+      const roleId = required(flags, 'role');
+      const agentId = flags.get('agent-id');
+      const userId = flags.get('user-id');
+      if ((agentId === undefined) === (userId === undefined)) {
+        throw new Error('provide exactly one of --agent-id or --user-id');
+      }
+      const result = await withTenant(pool, tenantId, async (uow) => {
+        const removed =
+          agentId !== undefined
+            ? await removeRoleFromAgent(uow, { agentId, roleId })
+            : await removeRoleFromUser(uow, { userId: userId ?? '', roleId });
+        const authorizationEpoch = await getAuthorizationEpoch(uow);
+        return { removed, authorizationEpoch };
+      });
+      console.log(
+        JSON.stringify({
+          tenantId,
+          roleId,
+          ...(agentId !== undefined ? { agentId } : { userId }),
+          removed: result.removed,
+          authorizationEpoch: result.authorizationEpoch,
+        }),
+      );
+      return;
+    }
+
+    if (command === 'role:list') {
+      rejectUnknown(flags, ['tenant']);
+      const tenantId = required(flags, 'tenant');
+      const result = await withTenant(pool, tenantId, async (uow) => ({
+        roles: await listRoles(uow),
+        authorizationEpoch: await getAuthorizationEpoch(uow),
+      }));
+      console.log(
+        JSON.stringify({
+          tenantId,
+          authorizationEpoch: result.authorizationEpoch,
+          roles: result.roles.map((role) => ({
+            roleId: role.id,
+            name: role.name,
+            scopes: role.scopes,
+            createdAt: role.createdAt.toISOString(),
+          })),
+        }),
+      );
+      return;
+    }
+
+    if (command === 'user:list') {
+      rejectUnknown(flags, ['tenant']);
+      const tenantId = required(flags, 'tenant');
+      const result = await withTenant(pool, tenantId, async (uow) => ({
+        users: await listUsers(uow),
+        authorizationEpoch: await getAuthorizationEpoch(uow),
+      }));
+      console.log(
+        JSON.stringify({
+          tenantId,
+          authorizationEpoch: result.authorizationEpoch,
+          users: result.users.map((user) => ({
+            userId: user.id,
+            name: user.name,
+            email: user.email,
+            createdAt: user.createdAt.toISOString(),
+          })),
         }),
       );
       return;
