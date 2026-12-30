@@ -46,3 +46,14 @@
   - Verified behavior: concurrent same-key requests both return 201 with identical body and one stored effect; concurrent same-key different bodies return [201, 409] with one effect; mismatch code is `idempotency_key_reuse`; existing replay/rollback/tenant tests still pass.
 - **Validation evidence:** `pnpm run typecheck`; `node --test tests/unit/wiki-api.test.ts` (9/9); Compose-network `tests/integration/api-contract.test.ts tests/integration/wiki-api.test.ts` (28/28); `pnpm verify` (architecture check, typecheck, 224 unit tests, 0 failures).
 - **Follow-ups:** Commit locally; do not push without approval.
+
+## 2026-12-29 — STORY-0004 HTTP history/traversal
+
+- **Scope:** `apps/api/src/routes/wiki.ts` (two GET endpoints/schemas), unit/integration tests, README/PRD/CODE_MAP/TEST_STRATEGY/story/state/metrics/review.
+- **Reviewer:** Same-session review against story acceptance criteria; independent model review not used.
+- **Acceptance check:** Both routes use `defineEndpoint`/`registerEndpoint`, schema params/querystring, gated tenant resolution, natural idempotency, read bucket, standard errors; reuse existing `pageHistory`/`traverse` inside one `withTenant` read; no bodies in history; depth bound shares `MAX_LINK_DEPTH`; no new edges/migrations/env vars; docs updated.
+- **Findings:** No blocking or high-severity defects found.
+  - Low risk: route matching between `/pages/:slug` and `/pages/:slug/{history,reachable}` relies on Fastify radix routing; explicitly covered by unit OpenAPI tests and integration requests.
+  - Verified behavior: history newest-first with limit enforcement; traversal depth 0/default/2 behavior, missing/cross-tenant padded 404s, invalid input 400, auth 401.
+- **Validation evidence:** `pnpm run typecheck`; `node --test tests/unit/wiki-api.test.ts` (9/9); Compose-network `tests/integration/wiki-api.test.ts` (4/4); `pnpm verify` (architecture check, typecheck, 224 unit tests, 0 failures).
+- **Follow-ups:** Commit locally; auth remains Track C and requires an ADR + explicit scope decision before implementation.

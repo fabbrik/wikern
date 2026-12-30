@@ -693,6 +693,56 @@ test('HTTP wiki reads: pages, versions, sources, receipts, provenance, and isola
   assert.equal(v2Body.parentVersionId, version1Id);
   assert.match(v2Body.body, /Blue-green rollout notes/);
 
+  // Page history: newest first, bodies omitted, limit enforced.
+  const history = await get('/wiki/pages/read-deployment-guide/history?limit=10', TENANT_C);
+  assert.equal(history.statusCode, 200);
+  const historyBody = history.json() as {
+    versions: Array<{
+      versionId: string;
+      versionNumber: number;
+      title: string;
+      contentDigest: string;
+      authorType: string;
+      authorId: string;
+      createdAt: string;
+    }>;
+  };
+  assert.equal(historyBody.versions.length, 2);
+  assert.equal(historyBody.versions[0]?.versionId, version2Id);
+  assert.equal(historyBody.versions[0]?.versionNumber, 2);
+  assert.equal(historyBody.versions[0]?.contentDigest, guideBody.contentDigest);
+  assert.equal(historyBody.versions[0]?.title, 'Read Deployment Guide');
+  assert.equal(historyBody.versions[0]?.authorType, 'agent');
+  assert.equal(historyBody.versions[0]?.authorId, guideBody.authorId);
+  assert.ok(!Number.isNaN(Date.parse(historyBody.versions[0]?.createdAt ?? '')));
+  assert.ok(!('body' in (historyBody.versions[0] as object)), 'history entries must not include bodies');
+  assert.equal(historyBody.versions[1]?.versionId, version1Id);
+  assert.equal(historyBody.versions[1]?.versionNumber, 1);
+
+  const historyLimited = await get('/wiki/pages/read-deployment-guide/history?limit=1', TENANT_C);
+  assert.equal(historyLimited.statusCode, 200);
+  const historyLimitedBody = historyLimited.json() as { versions: Array<{ versionId: string }> };
+  assert.equal(historyLimitedBody.versions.length, 1);
+  assert.equal(historyLimitedBody.versions[0]?.versionId, version2Id);
+
+  // Graph traversal follows current-version links and respects the depth bound.
+  const reachable = await get('/wiki/pages/read-deployment-guide/reachable?depth=2', TENANT_C);
+  assert.equal(reachable.statusCode, 200);
+  assert.deepEqual(reachable.json(), {
+    pages: [
+      { pageId: applied1Body.page.pageId, slug: 'read-deployment-guide', depth: 0 },
+      { pageId: targetBody.page.pageId, slug: 'read-target', depth: 1 },
+    ],
+  });
+  const reachableDefault = await get('/wiki/pages/read-deployment-guide/reachable', TENANT_C);
+  assert.equal(reachableDefault.statusCode, 200);
+  assert.deepEqual(reachableDefault.json(), reachable.json());
+  const reachableZero = await get('/wiki/pages/read-deployment-guide/reachable?depth=0', TENANT_C);
+  assert.equal(reachableZero.statusCode, 200);
+  assert.deepEqual(reachableZero.json(), {
+    pages: [{ pageId: applied1Body.page.pageId, slug: 'read-deployment-guide', depth: 0 }],
+  });
+
   // Source list: summaries only and limit enforced.
   const sourceList = await get('/wiki/sources?limit=10', TENANT_C);
   assert.equal(sourceList.statusCode, 200);
@@ -774,6 +824,8 @@ test('HTTP wiki reads: pages, versions, sources, receipts, provenance, and isola
   // Cross-tenant reads see only absence, indistinguishable from unknown ids.
   for (const path of [
     '/wiki/pages/read-deployment-guide',
+    '/wiki/pages/read-deployment-guide/history',
+    '/wiki/pages/read-deployment-guide/reachable',
     '/wiki/pages/read-target',
     `/wiki/versions/${version2Id}`,
     `/wiki/receipts/${receiptId}`,
@@ -786,6 +838,12 @@ test('HTTP wiki reads: pages, versions, sources, receipts, provenance, and isola
   const ownMissing = await get('/wiki/pages/read-does-not-exist', TENANT_C);
   assert.equal(ownMissing.statusCode, 404);
   assertErrorShape(ownMissing.json(), 'not_found');
+  const ownMissingHistory = await get('/wiki/pages/read-does-not-exist/history', TENANT_C);
+  assert.equal(ownMissingHistory.statusCode, 404);
+  assertErrorShape(ownMissingHistory.json(), 'not_found');
+  const ownMissingReachable = await get('/wiki/pages/read-does-not-exist/reachable', TENANT_C);
+  assert.equal(ownMissingReachable.statusCode, 404);
+  assertErrorShape(ownMissingReachable.json(), 'not_found');
   const absentVersion = await get(`/wiki/versions/${ABSENT}`, TENANT_C);
   assert.equal(absentVersion.statusCode, 404);
   assertErrorShape(absentVersion.json(), 'not_found');
@@ -809,6 +867,10 @@ test('HTTP wiki reads: pages, versions, sources, receipts, provenance, and isola
   for (const path of [
     '/wiki/pages?limit=0',
     '/wiki/pages/Bad-Slug',
+    '/wiki/pages/read-deployment-guide/history?limit=0',
+    '/wiki/pages/read-deployment-guide/history?limit=501',
+    '/wiki/pages/read-deployment-guide/reachable?depth=-1',
+    '/wiki/pages/read-deployment-guide/reachable?depth=6',
     '/wiki/versions/not-a-uuid',
     '/wiki/receipts/not-a-uuid',
   ]) {
@@ -817,7 +879,13 @@ test('HTTP wiki reads: pages, versions, sources, receipts, provenance, and isola
     assertErrorShape(invalid.json(), 'invalid_request');
   }
 
-  const unauthenticated = await get('/wiki/pages/read-deployment-guide');
-  assert.equal(unauthenticated.statusCode, 401);
-  assertErrorShape(unauthenticated.json(), 'unauthenticated');
+  for (const path of [
+    '/wiki/pages/read-deployment-guide',
+    '/wiki/pages/read-deployment-guide/history',
+    '/wiki/pages/read-deployment-guide/reachable',
+  ]) {
+    const unauthenticated = await get(path);
+    assert.equal(unauthenticated.statusCode, 401, path);
+    assertErrorShape(unauthenticated.json(), 'unauthenticated');
+  }
 });

@@ -13,6 +13,8 @@ import { buildServer, API_PREFIX } from '../../apps/api/src/server.ts';
 import {
   listPagesEndpoint,
   listSourcesEndpoint,
+  pageHistoryEndpoint,
+  pageReachableEndpoint,
   readPageEndpoint,
   readReceiptEndpoint,
   readVersionEndpoint,
@@ -192,7 +194,7 @@ test('a malformed Idempotency-Key is rejected as invalid_request', async () => {
   assertErrorShape(res.json(), 'invalid_request');
 });
 
-test('all five wiki read/list routes are generated in the OpenAPI document', async () => {
+test('all seven wiki read/list routes are generated in the OpenAPI document', async () => {
   const res = await app.inject({ method: 'GET', url: `${API_PREFIX}/openapi.json` });
   assert.equal(res.statusCode, 200);
   const spec = res.json() as {
@@ -202,6 +204,8 @@ test('all five wiki read/list routes are generated in the OpenAPI document', asy
   for (const path of [
     '/wiki/pages',
     '/wiki/pages/{slug}',
+    '/wiki/pages/{slug}/history',
+    '/wiki/pages/{slug}/reachable',
     '/wiki/versions/{versionId}',
     '/wiki/sources',
     '/wiki/receipts/{receiptId}',
@@ -219,6 +223,17 @@ test('all five wiki read/list routes are generated in the OpenAPI document', asy
   assert.match(pageDetail, /links/);
   assert.match(pageDetail, /backlinks/);
   assert.match(pageDetail, /versionId/);
+
+  const history = JSON.stringify(spec.paths['/wiki/pages/{slug}/history']?.['get']);
+  assert.match(history, /limit/);
+  assert.match(history, /versions/);
+  assert.match(history, /contentDigest/);
+  assert.match(history, /authorType/);
+
+  const reachable = JSON.stringify(spec.paths['/wiki/pages/{slug}/reachable']?.['get']);
+  assert.match(reachable, /depth/);
+  assert.match(reachable, /pages/);
+  assert.match(reachable, /pageId/);
 
   const version = JSON.stringify(spec.paths['/wiki/versions/{versionId}']?.['get']);
   assert.match(version, /versionNumber/);
@@ -250,6 +265,8 @@ test('read/list endpoints are naturally idempotent reads with the read rate buck
   for (const endpoint of [
     listPagesEndpoint,
     readPageEndpoint,
+    pageHistoryEndpoint,
+    pageReachableEndpoint,
     readVersionEndpoint,
     listSourcesEndpoint,
     readReceiptEndpoint,
@@ -267,6 +284,13 @@ test('read/list validation failures use the single error shape', async () => {
     '/wiki/pages?limit=abc',
     '/wiki/sources?limit=0',
     '/wiki/pages/Bad-Slug',
+    '/wiki/pages/Bad-Slug/history',
+    '/wiki/pages/deploy-guide/history?limit=0',
+    '/wiki/pages/deploy-guide/history?limit=501',
+    '/wiki/pages/Bad-Slug/reachable',
+    '/wiki/pages/deploy-guide/reachable?depth=-1',
+    '/wiki/pages/deploy-guide/reachable?depth=6',
+    '/wiki/pages/deploy-guide/reachable?depth=abc',
     '/wiki/versions/not-a-uuid',
     '/wiki/receipts/not-a-uuid',
   ]) {
@@ -280,6 +304,8 @@ test('read/list endpoints reject missing or invalid tenant credentials', async (
   const paths = [
     '/wiki/pages',
     '/wiki/pages/deploy-guide',
+    '/wiki/pages/deploy-guide/history',
+    '/wiki/pages/deploy-guide/reachable',
     '/wiki/versions/018f3a1c-0000-7000-8000-000000020001',
     '/wiki/sources',
     '/wiki/receipts/018f3a1c-0000-7000-8000-000000020002',

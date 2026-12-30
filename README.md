@@ -84,6 +84,8 @@ Read/list parity with the MCP read helpers:
 |---|---|
 | `GET /wiki/pages?limit=` | Current page summaries, most recently updated first |
 | `GET /wiki/pages/:slug` | Current page with contributing source summaries, outbound links, and backlinks |
+| `GET /wiki/pages/:slug/history?limit=` | Version history newest first, without bodies |
+| `GET /wiki/pages/:slug/reachable?depth=` | Pages reachable via current-version links up to depth 0–5 (default 2) |
 | `GET /wiki/versions/:versionId` | One exact immutable page version |
 | `GET /wiki/sources?limit=` | Source summaries without content bodies, newest first |
 | `GET /wiki/receipts/:receiptId` | A stored retrieval receipt with its ordered hits |

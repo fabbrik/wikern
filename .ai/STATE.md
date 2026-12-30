@@ -3,10 +3,10 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** STORY-0002 HTTP wiki reads `0757381 Expose wiki read and list helpers over HTTP` (prior: `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
+- **Last committed baseline:** STORY-0003 idempotency hardening `854e1d6 Harden shared idempotency execution` (prior: `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
 - **Framework installation:** completed and committed locally; nothing pushed.
-- **Latest feature slice (committed locally, not pushed):** STORY-0003 idempotency hardening — shared `runIdempotent` in `apps/api/src/idempotency.ts` serializes lookup/effect/store inside one `withTenant` transaction per `(tenant, key)`; wiki and organizations routes both use it.
-- **Current capabilities:** wiki loop + stdio MCP server + HTTP wiki loop and read/list endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
+- **Latest feature slice (committed locally, not pushed):** STORY-0004 HTTP page history and traversal endpoints (`GET /api/v1/wiki/pages/:slug/history`, `/reachable`) using existing `pageHistory`/`traverse` helpers.
+- **Current capabilities:** wiki loop + stdio MCP server + full HTTP wiki loop/read/list/history/traversal endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -65,10 +65,24 @@
 - `pnpm verify` — architecture check passed, typecheck passed, 224 unit tests passed (0 failed).
 - Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image.
 
+## Decisions made (2026-12-29 STORY-0004 HTTP history/traversal)
+
+- Added `GET /wiki/pages/:slug/history?limit=` (`{ versions: HistoryEntry[] }`, newest first, no bodies, limit 1–500) and `GET /wiki/pages/:slug/reachable?depth=` (`{ pages: [{ pageId, slug, depth }] }`, depth 0–`MAX_LINK_DEPTH` (5), default 2) reusing existing read helpers inside one `withTenant` read.
+- Both routes use natural idempotency, read bucket cost 1, standard errors (`not_found` padded 404, `invalid_request`, `unauthenticated`), and no new edges/migrations/config.
+
+## Validation (STORY-0004)
+
+- `pnpm run typecheck` passed.
+- `node --test tests/unit/wiki-api.test.ts` — 9 passed, 0 failed.
+- Compose-network integration `tests/integration/wiki-api.test.ts` — 4 passed, 0 failed.
+- `pnpm verify` — architecture check passed, typecheck passed, 224 unit tests passed (0 failed).
+- Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image.
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001, STORY-0002, and STORY-0003 slices are committed locally; push requires explicit approval.
+- STORY-0001 through STORY-0004 are committed locally; push requires explicit approval.
+- Authentication/principal resolution remains the gated `ALLOW_HEADER_TENANT` stand-in; needs Track C ADR and explicit scope decision (identity schema/credential model) before implementation.
 - Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
 
 ## Blockers
@@ -77,4 +91,4 @@
 
 ## Next action
 
-Next development slice: choose from auth/local tenant hardening, HTTP page history/graph traversal, shared idempotency-helper hardening, or stale/conflict detection per product priority. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+Next development slice: decide authentication architecture (ADR: identity tables, credential/session/agent token model, config secrets, enforcement of declared auth/authorization) or product roadmap items (stale/conflict detection, maintenance workflows, connectors) per priority. Do not expose API/MCP publicly until auth lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.

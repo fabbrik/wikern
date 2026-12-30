@@ -21,18 +21,23 @@ import {
 } from '@waiqi/ingestion';
 import {
   InvalidPageError,
+  MAX_LINK_DEPTH,
   PageNotFoundError,
   SlugConflictError,
   StaleEditError,
   backlinks,
   listPages,
   outboundLinks,
+  pageHistory,
   readPage,
   readVersion,
+  traverse,
   type Backlink,
+  type HistoryEntry,
   type Link,
   type PageSummary,
   type PageVersion,
+  type ReachablePage,
 } from '@waiqi/knowledge';
 import {
   ReceiptNotFoundError,
@@ -154,8 +159,37 @@ const ListSourcesResultSchema = Type.Object({
   sources: Type.Array(SourceSchema),
 });
 
+const HistoryEntrySchema = Type.Object({
+  versionId: Type.String({ format: 'uuid' }),
+  versionNumber: Type.Integer(),
+  title: Type.String(),
+  contentDigest: Type.String(),
+  authorType: Type.Union([Type.Literal('human'), Type.Literal('agent'), Type.Literal('system')]),
+  authorId: Type.String({ format: 'uuid' }),
+  createdAt: Type.String(),
+});
+
+const PageHistoryResultSchema = Type.Object({
+  versions: Type.Array(HistoryEntrySchema),
+});
+
+const ReachablePageSchema = Type.Object({
+  pageId: Type.String({ format: 'uuid' }),
+  slug: Type.String(),
+  depth: Type.Integer(),
+});
+
+const PageReachableResultSchema = Type.Object({
+  pages: Type.Array(ReachablePageSchema),
+});
+
 const LimitQuerySchema = Type.Object(
   { limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })) },
+  { additionalProperties: false },
+);
+
+const DepthQuerySchema = Type.Object(
+  { depth: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_LINK_DEPTH })) },
   { additionalProperties: false },
 );
 
@@ -340,6 +374,30 @@ export const readPageEndpoint = defineEndpoint({
   errors: ['invalid_request', 'unauthenticated', 'not_found'],
 });
 
+export const pageHistoryEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/wiki/pages/:slug/history',
+  summary: 'List a page version history, newest first, without bodies',
+  ...WIKI_READ_BASE,
+  authorization: { action: 'wiki.page.history', resourceType: 'page' },
+  params: Type.Object({ slug: SlugSchema }),
+  querystring: LimitQuerySchema,
+  response: { 200: PageHistoryResultSchema, ...DetailReadErrorResponses },
+  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+});
+
+export const pageReachableEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/wiki/pages/:slug/reachable',
+  summary: 'List pages reachable from a page via current-version links up to depth',
+  ...WIKI_READ_BASE,
+  authorization: { action: 'wiki.page.traverse', resourceType: 'page' },
+  params: Type.Object({ slug: SlugSchema }),
+  querystring: DepthQuerySchema,
+  response: { 200: PageReachableResultSchema, ...DetailReadErrorResponses },
+  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+});
+
 export const readVersionEndpoint = defineEndpoint({
   method: 'GET',
   path: '/wiki/versions/:versionId',
@@ -447,6 +505,26 @@ function serializeBacklink(link: Backlink): Record<string, unknown> {
     fromVersionNumber: link.fromVersionNumber,
     relation: link.relation,
     isCurrent: link.isCurrent,
+  };
+}
+
+function serializeHistoryEntry(entry: HistoryEntry): Record<string, unknown> {
+  return {
+    versionId: entry.versionId,
+    versionNumber: entry.versionNumber,
+    title: entry.title,
+    contentDigest: entry.contentDigest,
+    authorType: entry.authorType,
+    authorId: entry.authorId,
+    createdAt: iso(entry.createdAt),
+  };
+}
+
+function serializeReachablePage(page: ReachablePage): Record<string, unknown> {
+  return {
+    pageId: page.pageId,
+    slug: page.slug,
+    depth: page.depth,
   };
 }
 
@@ -737,6 +815,34 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
           links: links.map(serializeLink),
           backlinks: incoming.map(serializeBacklink),
         };
+      });
+    },
+  );
+
+  registerEndpoint(
+    app,
+    API_PREFIX,
+    pageHistoryEndpoint,
+    async (request, reply) => {
+      const { slug } = request.params as { slug: string };
+      const { limit } = request.query as { limit?: number };
+      return executeRead(pool, request, reply, async (uow) => {
+        const versions = await pageHistory(uow, slug, limit ?? 50);
+        return { versions: versions.map(serializeHistoryEntry) };
+      });
+    },
+  );
+
+  registerEndpoint(
+    app,
+    API_PREFIX,
+    pageReachableEndpoint,
+    async (request, reply) => {
+      const { slug } = request.params as { slug: string };
+      const { depth } = request.query as { depth?: number };
+      return executeRead(pool, request, reply, async (uow) => {
+        const pages = await traverse(uow, slug, depth ?? 2);
+        return { pages: pages.map(serializeReachablePage) };
       });
     },
   );
