@@ -118,3 +118,34 @@ test('config object is frozen', () => {
     (config as { port: number }).port = 1;
   }, TypeError);
 });
+
+// --- MCP agent credential (STORY-0007) -------------------------------------
+
+test('mcp exposes WIKERN_AGENT_TOKEN and ignores whitespace-only values', () => {
+  const token = `wikern_v1_${'018f3a1c-0000-7000-8000-000000000123'}_${'A'.repeat(43)}`;
+  assert.equal(loadConfig('mcp', { ...valid, WIKERN_AGENT_TOKEN: token }).agentToken, token);
+  assert.equal(loadConfig('mcp', { ...valid, WIKERN_AGENT_TOKEN: '   ' }).agentToken, undefined);
+  assert.equal(loadConfig('mcp', valid).agentToken, undefined);
+});
+
+test('non-mcp roles never expose WIKERN_AGENT_TOKEN', () => {
+  const token = `wikern_v1_${'018f3a1c-0000-7000-8000-000000000123'}_${'A'.repeat(43)}`;
+  for (const role of ['api', 'web'] as const) {
+    assert.equal(loadConfig(role, { ...valid, WIKERN_AGENT_TOKEN: token }).agentToken, undefined);
+  }
+  assert.equal(
+    loadConfig('worker', {
+      ...valid,
+      WORKER_DATABASE_URL: 'postgres://wikern_worker:pw@localhost:5432/wikern',
+      WIKERN_AGENT_TOKEN: token,
+    }).agentToken,
+    undefined,
+  );
+});
+
+test('mcp production refuses the dev header-tenant stand-in', () => {
+  assert.throws(
+    () => loadConfig('mcp', { ...valid, NODE_ENV: 'production', ALLOW_HEADER_TENANT: 'true' }),
+    ConfigError,
+  );
+});

@@ -1,13 +1,13 @@
 # ADR 0002 — Authenticate request principals with tenant-bound hashed credentials
 
-- **Status:** Accepted (Stages 1–2 implemented in STORY-0005/STORY-0006; full user/role models and MCP auth remain planned)
+- **Status:** Accepted (Stages 1–3 implemented in STORY-0005/STORY-0006/STORY-0007; full user/role models remain planned)
 - **Date:** 2026-12-29
-- **Deciders:** Repository maintainer(s) (approved Stage 1 via "continue" with recommended defaults; Stage 2 implemented as the next slice)
-- **Related:** `apps/api/src/auth.ts`, `apps/api/src/contract.ts`, `apps/api/src/controls.ts`, `packages/identity`, `migrations/0013_identity_credentials.sql`, `migrations/0014_credential_scopes.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, `docs/stories/STORY-0005-agent-bearer-auth.md`, `docs/stories/STORY-0006-scoped-authorization.md`
+- **Deciders:** Repository maintainer(s) (approved Stage 1 via "continue" with recommended defaults; Stage 2 and Stage 3 implemented as subsequent slices)
+- **Related:** `apps/api/src/auth.ts`, `apps/api/src/contract.ts`, `apps/api/src/controls.ts`, `apps/mcp/src/auth.ts`, `packages/identity`, `migrations/0013_identity_credentials.sql`, `migrations/0014_credential_scopes.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, `docs/stories/STORY-0005-agent-bearer-auth.md`, `docs/stories/STORY-0006-scoped-authorization.md`, `docs/stories/STORY-0007-mcp-credential-auth.md`
 
 ## Context
 
-- HTTP endpoints currently resolve the tenant from `X-wikern-Tenant-Id` only when `ALLOW_HEADER_TENANT=true`; `loadConfig` refuses that flag in production. MCP takes `--tenant <uuid>` at launch. Both are explicitly temporary stand-ins and neither surface is safe to expose publicly.
+- At decision time HTTP endpoints resolved the tenant from `X-Wikern-Tenant-Id` only when `ALLOW_HEADER_TENANT=true`; `loadConfig` refuses that flag in production. MCP took `--tenant <uuid>` at launch. Both were explicitly temporary stand-ins and neither surface was safe to expose publicly. (Stages 1–3 below replace these with credentials on both surfaces while keeping the gated dev fallback.)
 - `apps/api/src/controls.ts` marks `auth` and `authorization` as unenforced (owned by planned Story 2.3 / Story 3.2). Every non-public endpoint declares `auth: 'session'` and an authorization rule, but only validation, idempotency, and rate limits are enforced today.
 - `@wikern/identity` is a placeholder boundary and no identity/credential tables exist in migrations `0001`–`0012`.
 - Request-path credentials (`wikern_app`) are RLS-constrained and may not bypass tenant isolation (AD-5/AD-6). Resolving a credential therefore needs a tenant context before any row lookup, without creating an unscoped credential table.
@@ -56,7 +56,7 @@ Implement authentication in bounded stages, starting with agent API credentials 
 1. Opaque tenant-bound agent credentials accepted (OIDC/JWT deferred).
 2. Provisioning is a worker-environment CLI (`pnpm identity:issue` / `pnpm identity:revoke`) connecting with `DATABASE_URL` inside `withTenant`; it writes audit entries and prints the token once.
 3. Stage 1 kept authorization pending; Stage 2 later enforced endpoint authorization with credential scopes (`CONTROL_STATUS.authorization=true`), while full user/role/ACL models remain future work.
-4. MCP credential support is a follow-up; MCP still uses `--tenant` locally and must not be exposed publicly.
+4. MCP credential support was scoped as the Stage 3 follow-up (implemented in STORY-0007 below); until then MCP used `--tenant` locally and must not be exposed publicly.
 
 ## Implemented Stage 1 evidence
 
@@ -70,9 +70,17 @@ Implement authentication in bounded stages, starting with agent API credentials 
 - `@wikern/identity` requires a non-empty validated scope list at issuance (exact action, namespace `prefix.*`, or `*`), stores/dedupes it, returns it with authentication, and exposes `allowsAction`.
 - `registerEndpoint` preHandler calls `authorizeContractRequest` for every non-public route: it resolves the principal, checks the contract's `authorization.action` against credential scopes, returns standard `403 forbidden` on denial, and stores `request.wikernPrincipal` for handlers. Legacy empty-scope credentials authenticate but are denied.
 - `CONTROL_STATUS.authorization` is enforced with `registerEnforcement('authorization')` adjacent to enforcement in `apps/api/src/auth.ts`. The gated dev header fallback bypasses scope checks locally (and remains refused in production).
-- Dev header fallback bypass, users/sessions/roles, per-resource ACLs, effective permission-set administration, and authorization epochs remain future work; MCP still uses `--tenant`.
+- Dev header fallback bypass, users/sessions/roles, per-resource ACLs, effective permission-set administration, and authorization epochs remain future work. MCP credential auth was completed in Stage 3 below.
 - Evidence: unit `identity-credentials.test.ts` (scope matching) and composition/control tests; integration `auth.test.ts` covers scoped allow/deny, namespace/global wildcards, CLI `--scope`, and legacy empty scopes fail closed; `pnpm verify` and targeted Compose-network integration pass.
+
+## Stage 3 implemented — MCP credential authentication and tool scopes (STORY-0007)
+
+- `loadConfig('mcp')` exposes optional `WIKERN_AGENT_TOKEN` (no other role exposes it; whitespace/empty ignored). `apps/mcp/src/auth.ts` resolves the credential inside `withTenant` before serving; malformed, unknown, expired, or revoked credentials refuse startup; the credential supplies tenant and agent (page authorship) and cannot be combined with `--tenant`/`--agent-id`.
+- Every MCP tool maps to the same action vocabulary as the HTTP contracts (`wiki.source.ingest`, `wiki.source.apply`, `wiki.query`, `wiki.discovery.save`, `wiki.page.list`, `wiki.page.read`, `wiki.version.read`, `wiki.source.list`, `wiki.receipt.read`). Calls lacking the scope return a `forbidden` tool error.
+- Each tool call re-authenticates the credential and rechecks scopes before running, so revocation/expiry takes effect on a running server; a mid-session revocation returns `unauthenticated`.
+- `--tenant` (and optional `--agent-id`) is accepted only with `ALLOW_HEADER_TENANT=true` (local dev/test; production refuses the flag), matching the gated HTTP header fallback. Examples and existing tests use that dev flag explicitly.
+- Evidence: unit `tests/unit/mcp-auth.test.ts` (mapping, wildcard/deny, startup refusal, per-call re-auth wiring) and config tests; integration `tests/integration/mcp-auth.test.ts` (credential startup, scoped allow/deny, wildcard, authorship, revocation mid-session, invalid/expired/revoked/conflict refusal, dev fallback); existing `wiki-loop`/`mcp-official-client`/`auth` suites pass; `pnpm verify` passes.
 
 ## Validation / follow-up
 
-- Follow-up: user/role/effective permission-set administration and per-resource ACLs; MCP credential support; credential rotation/admin API if needed; and removing the development header stand-in once clients/tests migrate.
+- Follow-up: user/role/effective permission-set administration and per-resource ACLs; credential rotation/admin API if needed; and removing the development header/`--tenant` stand-in once clients/tests migrate. MCP credential support is complete (Stage 3).

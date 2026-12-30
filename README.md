@@ -24,26 +24,31 @@ Implemented today:
 - A framework-independent wiki loop in `@wikern/wiki`: `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery`. Raw sources are stored immutably with provenance to exact page versions; queries return version-pinned citations and persist a replayable retrieval receipt.
 - A stdio MCP server in `apps/mcp` exposing the loop as tools: `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, and `read_receipt`.
 - HTTP wiki loop and read/list endpoints in `apps/api` (see [HTTP API](#http-api)), using the same tenant-scoped loop, request validation, rate limits, idempotency contract, and error shape.
-- Agent bearer authentication and scoped authorization for the HTTP API (`@wikern/identity`): tenant-bound credentials stored only as SHA-256 digests, revocable via CLI, per-action credential scopes (`*`, namespace wildcards, or exact actions), and wiki writes attributed to the authenticated agent.
+- Agent bearer authentication and scoped authorization shared by the HTTP API and stdio MCP server (`@wikern/identity`): tenant-bound credentials stored only as SHA-256 digests, revocable via CLI, per-action credential scopes (`*`, namespace wildcards, or exact actions), and wiki writes attributed to the authenticated agent. MCP requires the same credential and scopes per tool call, re-authenticating each call so revocation takes effect on a running server.
 
 Important limits:
 
 - Default synthesis is deterministic and extractive, not LLM-generated. An LLM-backed `WikiSynthesizer` implementing the seam in `@wikern/agent-platform` can be supplied by a caller, but no provider is bundled.
 - Embeddings have a provider interface but no bundled provider, so `query_wiki` currently reports `mode: "lexical"`.
 - Framework integrations are not shipped as adapters. Any MCP-capable framework can launch the server and use the tools above.
-- HTTP authentication and endpoint-level authorization are implemented for agents with bearer credentials and explicit credential scopes. Users, sessions, role hierarchies, per-resource ACLs, and effective permission sets are not yet modeled; a credential granted `*` can call every endpoint in its tenant. The gated `ALLOW_HEADER_TENANT` tenant-header fallback remains local dev/test only (it bypasses credential scope checks) and is refused in production. The MCP server still takes `--tenant <uuid>` (credential support is a follow-up). Do not expose the preview publicly.
+- Authentication and authorization are implemented for agents with tenant-bound bearer credentials and explicit credential scopes on both the HTTP API and stdio MCP server. Users, sessions, role hierarchies, per-resource ACLs, and effective permission sets are not yet modeled; a credential granted `*` can call every action in its tenant. The gated `ALLOW_HEADER_TENANT` fallback (`x-wikern-tenant-id` on HTTP, `--tenant <uuid>` on MCP) remains local dev/test only, bypasses credential scope checks, and is refused in production. Do not expose the preview publicly.
 - The web package validates configuration; it is not yet a browser UI. Some packages remain placeholders.
 
 The next capabilities — LLM-backed synthesis, maintenance/suggestion workflows, stale/conflict detection, and connectors — are planned, not shipped.
 
 ## Wiki loop and MCP server
 
-Run the MCP server with the same environment as the API plus an existing tenant id. On the host, copy `.env.example` to `.env` first (its `localhost` URLs match the Compose port mappings). The server refuses to start when `WORKER_DATABASE_URL` is set, so use the launcher, which loads `.env` and removes that worker-only credential before starting:
+Run the MCP server with the same environment as the API plus a scoped agent credential. On the host, copy `.env.example` to `.env` first (its `localhost` URLs match the Compose port mappings). The server refuses to start when `WORKER_DATABASE_URL` is set, so use the launcher, which loads `.env` and removes that worker-only credential before starting:
 
 ```sh
 cp .env.example .env
-sh apps/mcp/with-env.sh --tenant <tenant-uuid>
+pnpm identity:issue -- --tenant <tenant-uuid> --agent-name "mcp-agent" --label "mcp" --scope "wiki.*"
+WIKERN_AGENT_TOKEN=wikern_v1_... sh apps/mcp/with-env.sh
 ```
+
+The credential supplies the tenant, agent identity, and scopes; malformed, unknown, expired, or revoked tokens refuse startup. Each tool call maps to the same action as the HTTP API (`ingest_source` → `wiki.source.ingest`, `update_wiki` → `wiki.source.apply`, `query_wiki` → `wiki.query`, `save_discovery` → `wiki.discovery.save`, `read_page` → `wiki.page.read`, `read_version` → `wiki.version.read`, `list_pages` → `wiki.page.list`, `list_sources` → `wiki.source.list`, `read_receipt` → `wiki.receipt.read`), returns a `forbidden` tool error when the credential lacks the scope, and re-authenticates on every call so revocation or expiry stops an already-running server.
+
+For local development/tests only, the gated `--tenant <uuid>` (and optional `--agent-id <uuid>`) stand-in remains available when `ALLOW_HEADER_TENANT=true`; production configuration refuses that flag. It cannot be combined with `WIKERN_AGENT_TOKEN`.
 
 This is a stdio server: stdout carries newline-delimited JSON-RPC 2.0 messages, diagnostics go to stderr. It implements `initialize`, `ping`, `tools/list`, and `tools/call` over MCP protocol versions `2025-06-18` (default), `2025-03-26`, and `2024-11-05`. Example client configuration:
 
@@ -52,7 +57,8 @@ This is a stdio server: stdout carries newline-delimited JSON-RPC 2.0 messages, 
   "mcpServers": {
     "wikern": {
       "command": "sh",
-      "args": ["apps/mcp/with-env.sh", "--tenant", "<tenant-uuid>"]
+      "args": ["apps/mcp/with-env.sh"],
+      "env": { "WIKERN_AGENT_TOKEN": "<token>" }
     }
   }
 }
@@ -102,7 +108,7 @@ pnpm identity:issue -- --tenant <tenant-uuid> --agent-name "local-agent" --label
 pnpm identity:revoke -- --tenant <tenant-uuid> --credential <credential-uuid>
 ```
 
-`identity:issue` prints the token once; only its SHA-256 digest is stored and scopes are stored on the credential. Pass the token as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...` within its scopes.
+`identity:issue` prints the token once; only its SHA-256 digest is stored and scopes are stored on the credential. Pass the token as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...` within its scopes, or as `WIKERN_AGENT_TOKEN` for the stdio MCP server.
 
 ## Cross-framework example
 
@@ -138,8 +144,8 @@ The Compose stack supplies development configuration and runs dependency install
 |---|---|
 | `pnpm verify` | Architecture checks, type checking, and unit tests |
 | `pnpm test:integration` | Integration tests; requires the local stack |
-| `pnpm --filter @wikern/app-mcp start --tenant <uuid>` | Run the stdio MCP server with environment variables already exported |
-| `pnpm --filter @wikern/app-mcp start:env --tenant <uuid>` | Run the stdio MCP server with repo `.env` loaded and `WORKER_DATABASE_URL` removed |
+| `WIKERN_AGENT_TOKEN=<token> pnpm --filter @wikern/app-mcp start` | Run the stdio MCP server with environment variables already exported (dev only: add `ALLOW_HEADER_TENANT=true -- --tenant <uuid>`) |
+| `WIKERN_AGENT_TOKEN=<token> pnpm --filter @wikern/app-mcp start:env` | Run the stdio MCP server with repo `.env` loaded and `WORKER_DATABASE_URL` removed |
 | `pnpm --filter @wikern/examples demo` | Run the deterministic two-framework demo against a local stack |
 | `pnpm db:migrate` | Apply migrations using host environment configuration |
 | `pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes>` | Issue a scoped agent bearer credential (worker-role env); prints token once |

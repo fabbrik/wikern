@@ -88,3 +88,15 @@
   - Remaining gap: users/roles/effective permission-set/ACL models, audit enforcement, MCP credential auth.
 - **Validation evidence:** migration 0014 applied (14/14); check:architecture; typecheck; targeted unit 20 pass; full `pnpm verify` 228 unit tests pass; Compose-network integration `auth`+`api-contract`+`wiki-api` 32 pass and `health`+`rate-limit`+`tenant-isolation` 39 pass.
 - **Follow-ups:** Commit locally; do not push without approval. Next likely MCP credential auth or full role/ACL permission model.
+
+## 2026-12-29 — STORY-0007 MCP credential authentication and tool scopes
+
+- **Scope:** `apps/mcp/src/{main,auth}.ts`, `apps/mcp/package.json`, `packages/shared/src/config.ts`, `infrastructure/ci/check-architecture.ts`, `pnpm-lock.yaml`, tests, examples env flag, `.env.example`, README/docs/ADR/story/state/metrics/review.
+- **Reviewer:** Same-session review against ADR 0002 Stage 3 and story acceptance criteria; independent model review not used.
+- **Acceptance check:** `WIKERN_AGENT_TOKEN` is role-`mcp` only and trimmed/ignored when empty; startup authenticates inside `withTenant` via token tenant prefix and refuses malformed/unknown/expired/revoked tokens without echoing them; credential supplies tenant/agent and rejects conflicting `--tenant`/`--agent-id`; all nine MCP tools map to the HTTP action vocabulary with exact/wildcard/global matching; output denies out-of-scope tools with `forbidden`; every tool call re-authenticates/checks scopes so revocation stops a running server; `--tenant` requires `ALLOW_HEADER_TENANT=true` (refused in production); `mcp -> identity` edge is acyclic; docs honest about the gated dev fallback and remaining user/role/ACL work.
+- **Findings:** No blocking or high-severity defects found.
+  - Low risk: each tool call now uses two tenant transactions (re-auth check plus operation), as specified so revocation takes effect; acceptable for stdio tool cadence.
+  - Low risk: dev `--tenant` fallback bypasses scope checks locally by design, matching the HTTP header fallback and refused in production.
+  - Note: max-length/expiry edge cases are delegated to `@wikern/identity` and covered there; `WIKERN_AGENT_TOKEN` appears in process env as expected and is never logged or echoed in errors.
+- **Validation evidence:** `pnpm verify` passed (architecture check, typecheck, 236 unit tests, 0 failures); Compose-network integration `mcp-auth` 4/4 pass; `wiki-loop` + `mcp-official-client` + `auth` 7/7 pass.
+- **Follow-ups:** Commit locally; do not push without approval. Next options: user/role/effective permission-set model, product roadmap scoping, or credential rotation/admin API.

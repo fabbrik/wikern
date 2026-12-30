@@ -60,6 +60,7 @@ test('the official MCP SDK client completes the wiki loop against apps/mcp', asy
       OBJECT_STORAGE_ACCESS_KEY_ID: 'wikern_dev',
       OBJECT_STORAGE_SECRET_ACCESS_KEY: 'wikern_dev_only',
       PORT: '3001',
+      ALLOW_HEADER_TENANT: 'true',
     },
     stderr: 'pipe',
   });

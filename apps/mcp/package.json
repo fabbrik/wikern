@@ -8,6 +8,7 @@
     "start:env": "sh with-env.sh"
   },
   "dependencies": {
+    "@wikern/identity": "workspace:*",
     "@wikern/ingestion": "workspace:*",
     "@wikern/knowledge": "workspace:*",
     "@wikern/retrieval": "workspace:*",

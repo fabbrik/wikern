@@ -2,32 +2,46 @@
  * apps/mcp — stdio MCP surface over the Wikern wiki loop.
  *
  * Usage:
- *   node apps/mcp/src/main.ts --tenant <uuid> [--agent-id <uuid>]
+ *   WIKERN_AGENT_TOKEN=<token> node apps/mcp/src/main.ts
+ *   ALLOW_HEADER_TENANT=true node apps/mcp/src/main.ts --tenant <uuid> [--agent-id <uuid>]
  *
- * Configuration (DATABASE_URL, VALKEY_URL, object storage) comes from the
- * environment via the single config module, exactly like the API. The process
- * loads role 'mcp', so WORKER_DATABASE_URL is refused, and it asserts that its
- * database credential cannot bypass RLS before serving any call.
+ * Configuration (DATABASE_URL, VALKEY_URL, object storage, WIKERN_AGENT_TOKEN)
+ * comes from the environment via the single config module, exactly like the
+ * API. The process loads role 'mcp', so WORKER_DATABASE_URL is refused, and it
+ * asserts that its database credential cannot bypass RLS before serving any
+ * call.
  *
- * The tenant is supplied as an argument because authentication does not exist
- * yet. That is a development stand-in, not an authorization model; do not expose
- * this server to untrusted callers.
+ * Authentication reuses tenant-bound agent credentials (ADR 0002): the token's
+ * tenant prefix opens the RLS transaction for lookup and the credential supplies
+ * tenant, agent identity and scopes. The `--tenant` flag is a gated local
+ * development/test stand-in accepted only with ALLOW_HEADER_TENANT=true; it is
+ * refused in production.
  */
 
 import pg from 'pg';
 import { assertCannotBypassRls, ConfigError, loadConfig, RlsAssertionError } from '@wikern/shared';
+import {
+  McpAuthStartupError,
+  createAuthorizedOperations,
+  createToolAuthorizer,
+  resolveMcpAuth,
+  type McpAuth,
+} from './auth.ts';
 import { createSqlOperations } from './operations.ts';
 import { createMcpServer, runStdioServer } from './protocol.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface CliOptions {
-  readonly tenantId: string;
+  readonly tenantId: string | undefined;
   readonly agentId: string | undefined;
 }
 
 function usage(): string {
-  return 'Usage: node apps/mcp/src/main.ts --tenant <uuid> [--agent-id <uuid>]';
+  return (
+    'Usage: WIKERN_AGENT_TOKEN=<token> node apps/mcp/src/main.ts\n' +
+    '   or: ALLOW_HEADER_TENANT=true node apps/mcp/src/main.ts --tenant <uuid> [--agent-id <uuid>]'
+  );
 }
 
 function parseArgs(argv: readonly string[]): CliOptions {
@@ -53,7 +67,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     }
   }
 
-  if (tenantId === undefined || !UUID_RE.test(tenantId)) {
+  if (tenantId !== undefined && !UUID_RE.test(tenantId)) {
     throw new Error(`--tenant must be a well-formed UUID\n${usage()}`);
   }
   if (agentId !== undefined && !UUID_RE.test(agentId)) {
@@ -79,6 +93,7 @@ async function main(): Promise<void> {
     if (error instanceof ConfigError) {
       console.error(error.message);
       process.exit(1);
+      return;
     }
     throw error;
   }
@@ -100,9 +115,32 @@ async function main(): Promise<void> {
     throw error;
   }
 
-  const operations = createSqlOperations(pool, options.tenantId, {
-    ...(options.agentId !== undefined ? { agentId: options.agentId } : {}),
+  let auth: McpAuth;
+  try {
+    auth = await resolveMcpAuth({
+      pool,
+      agentToken: config.agentToken,
+      allowHeaderTenant: config.allowHeaderTenant,
+      tenantId: options.tenantId,
+      agentId: options.agentId,
+    });
+  } catch (error) {
+    if (error instanceof McpAuthStartupError) {
+      console.error(error.message);
+      await pool.end().catch(() => undefined);
+      process.exit(1);
+    }
+    throw error;
+  }
+
+  const agentId = auth.agentId;
+  const baseOperations = createSqlOperations(pool, auth.tenantId, {
+    ...(agentId !== undefined ? { agentId } : {}),
   });
+  const operations = createAuthorizedOperations(
+    baseOperations,
+    createToolAuthorizer(pool, auth),
+  );
   const server = createMcpServer({
     operations,
     instructions:
@@ -117,8 +155,10 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown());
   process.on('SIGINT', () => void shutdown());
 
-  // Only diagnostics on stderr — stdout is the JSON-RPC channel.
-  console.error(JSON.stringify({ msg: 'wikern mcp server ready', role: config.role }));
+  // Only diagnostics on stderr — stdout is the JSON-RPC channel. Never log the token.
+  console.error(
+    JSON.stringify({ msg: 'wikern mcp server ready', role: config.role, authMode: auth.mode }),
+  );
   await runStdioServer(process.stdin, process.stdout, server);
   await shutdown();
 }

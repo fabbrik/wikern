@@ -7,7 +7,7 @@ Wikern is an early-stage, local-first knowledge engine for persistent, source-ba
 - **Language/runtime:** TypeScript (strict, TypeScript 7), Node.js 24+, native type-stripping with explicit `.ts` imports; no build step.
 - **Package manager:** pnpm 10.18.0 workspaces (`apps/*`, `packages/*`, `examples`).
 - **Data/infra:** PostgreSQL 18 + pgvector, Valkey, Docker Compose, S3-compatible object storage (MinIO in development).
-- **Surfaces today:** Fastify HTTP API (`apps/api`, agent bearer authentication + scoped authorization), stdio MCP tools server (`apps/mcp`, dev `--tenant`), background worker + credential CLI (`apps/worker`), config/RLS check (`apps/web` only).
+- **Surfaces today:** Fastify HTTP API (`apps/api`, agent bearer authentication + scoped authorization), stdio MCP tools server (`apps/mcp`, same credentials/scopes with dev-only gated `--tenant`), background worker + credential CLI (`apps/worker`), config/RLS check (`apps/web` only).
 - **Default behavior without external providers:** deterministic extractive page synthesis; lexical retrieval (`mode: "lexical"`).
 
 ## Architecture in one paragraph
@@ -20,14 +20,14 @@ Wikern is an early-stage, local-first knowledge engine for persistent, source-ba
 - Package boundaries and declared dependency edges; no framework dependencies in core packages.
 - Single config module (`packages/shared/src/config.ts`); no ad hoc environment reads.
 - Forward-only migrations; no editing shipped migration files.
-- Honest documentation: planned features (users/roles/ACL permission sets, MCP credential auth, LLM synthesis, embeddings, adapters, UI, connectors) must stay labeled planned.
+- Honest documentation: planned features (users/roles/ACL permission sets, LLM synthesis, embeddings, adapters, UI, connectors) must stay labeled planned.
 - Never commit secrets or expose the development stack.
 
 ## Repository map (see `docs/CODE_MAP.md` for detail)
 
 ```text
 apps/api         Fastify HTTP API (health/readiness/metrics, organizations, wiki loop + read/list + bearer auth)
-apps/mcp         Stdio MCP JSON-RPC tools server over the wiki loop
+apps/mcp         Stdio MCP JSON-RPC tools server over the wiki loop (credential auth + tool scopes)
 apps/worker      Background jobs: outbox, audit chaining, retention, metering; identity CLI
 apps/web         Configuration/RLS validation only (not a UI)
 packages/wiki    Framework-neutral ingest → update → query → save loop

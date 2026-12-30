@@ -3,10 +3,10 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** STORY-0006 scoped authorization (commit following `3074d67 Add agent bearer authentication for HTTP API`; prior: `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
-- **Framework installation:** completed and committed locally; nothing pushed.
-- **Latest slice (committed locally, not pushed):** STORY-0006 Stage 2 credential scope authorization — migration `0014_credential_scopes.sql`, `allowsAction` in `@wikern/identity`, contract preHandler auth+authz (`403 forbidden`), CLI `--scope`, `CONTROL_STATUS.authorization.enforced=true`.
-- **Current capabilities:** wiki loop + stdio MCP server + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with per-action credential scope authorization + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, MCP still `--tenant`, web is config check only; users/roles/ACLs future).
+- **Last committed baseline:** `9f94fc9 Enforce credential scope authorization` (STORY-0006; prior `3074d67` bearer auth, `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`). Pushed through `9f94fc9`.
+- **Framework installation:** completed and committed locally (`813203a`).
+- **Latest slice (implemented/validated, local commit pending):** STORY-0007 Stage 3 MCP credential authentication and per-tool action scopes — optional `WIKERN_AGENT_TOKEN` config for role `mcp`, `apps/mcp/src/auth.ts` startup auth + per-call re-auth/scope check, gated dev `--tenant` only with `ALLOW_HEADER_TENANT=true`, new unit/integration coverage.
+- **Current capabilities:** wiki loop + stdio MCP server with agent credential auth and per-tool scopes + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with per-action credential scope authorization + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, web is config check only, dev `ALLOW_HEADER_TENANT` fallbacks bypass scopes locally; users/roles/ACLs future).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -128,11 +128,26 @@
 - Compose-network integration: `auth` + `api-contract` + `wiki-api` — 32 passed, 0 failed (scope allow/deny/wildcards/legacy fail-closed/CLI scopes); `health` + `rate-limit` + `tenant-isolation` — 39 passed, 0 failed.
 - Full `pnpm test:integration` not run (minio/mc image unavailable; local-environment needs Docker CLI in test container).
 
+## Decisions made (2026-12-29 STORY-0007 MCP credential auth)
+
+- Added optional `WIKERN_AGENT_TOKEN` to `Config` for role `mcp` only (trimmed; empty/whitespace ignored); no other role exposes it, and production still refuses `ALLOW_HEADER_TENANT=true`.
+- `apps/mcp/src/auth.ts` maps every implemented MCP tool to its HTTP action (`wiki.source.ingest`, `wiki.source.apply`, `wiki.query`, `wiki.discovery.save`, `wiki.page.list`, `wiki.page.read`, `wiki.version.read`, `wiki.source.list`, `wiki.receipt.read`), resolves startup auth inside `withTenant` using the token's tenant prefix, and wraps SQL operations so every call re-authenticates and checks scopes before touching data.
+- `apps/mcp/src/main.ts`: credential mode derives tenant/agent from the token and rejects `--tenant`/`--agent-id`; dev mode requires `ALLOW_HEADER_TENANT=true` plus `--tenant`; all startup failures exit non-zero without echoing tokens. `apps/mcp` now depends on `@wikern/identity` (deliberate `mcp -> identity` edge).
+- Denied tools return a `forbidden` tool error; mid-session revocation/expiry returns `unauthenticated` and stops later calls. Existing MCP tests/examples explicitly opt into `ALLOW_HEADER_TENANT=true` for their dev `--tenant` launches.
+
+## Validation (STORY-0007)
+
+- `pnpm install --offline` updated workspace link for `@wikern/identity` in `apps/mcp`; lockfile updated.
+- `pnpm run check:architecture` passed; `pnpm run typecheck` passed.
+- Unit targeted: `node --test tests/unit/mcp-auth.test.ts tests/unit/config.test.ts tests/unit/mcp-protocol.test.ts` passed; full `pnpm verify` — **236 unit tests passed (0 failed)**.
+- Compose-network integration: `tests/integration/mcp-auth.test.ts` — 4 passed, 0 failed; `wiki-loop` + `mcp-official-client` + `auth` — 7 passed, 0 failed.
+- Full `pnpm test:integration` not run (`minio/mc` image unavailable; `local-environment` needs Docker CLI in test container).
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 through STORY-0006 and project rename are committed locally; push requires explicit approval.
-- User/session/role/effective permission-set/per-resource ACL models and MCP credential auth remain unimplemented; a `*` credential acts across its tenant, dev header fallback bypasses scopes locally, and MCP uses `--tenant`. Preview must not be exposed publicly.
+- STORY-0001 through STORY-0006 and project rename are committed and pushed through `9f94fc9`; STORY-0007 is committed locally pending explicit push approval.
+- User/session/role/effective permission-set/per-resource ACL models remain unimplemented; a `*` credential acts across its tenant, and the gated dev fallback (`x-wikern-tenant-id` / MCP `--tenant`, refused in production) bypasses scopes locally. Preview must not be exposed publicly until full identity exists.
 - `CONTROL_STATUS.audit` remains unenforced (audit calls are handler/domain conventions pending enforcement design).
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
 - Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
@@ -143,4 +158,4 @@
 
 ## Next action
 
-Next options: MCP credential auth (reuse scopes), user/role/effective permission-set model, or define product roadmap stories (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity and MCP auth land. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+Next options: user/role/effective permission-set model, define product roadmap stories (stale/conflict detection, maintenance workflows, connectors), or credential rotation/admin API. Keep API/MCP private until full identity lands. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.

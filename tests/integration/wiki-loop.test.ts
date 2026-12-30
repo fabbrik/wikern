@@ -323,6 +323,7 @@ class McpClient {
         OBJECT_STORAGE_ACCESS_KEY_ID: 'wikern_dev',
         OBJECT_STORAGE_SECRET_ACCESS_KEY: 'wikern_dev_only',
         PORT: '3001',
+        ALLOW_HEADER_TENANT: 'true',
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     });

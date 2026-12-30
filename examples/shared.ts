@@ -79,6 +79,9 @@ export function mcpServerEnv(config: Config): Record<string, string> {
     OBJECT_STORAGE_ACCESS_KEY_ID: config.objectStorage.accessKeyId,
     OBJECT_STORAGE_SECRET_ACCESS_KEY: config.objectStorage.secretAccessKey,
     PORT: String(config.port),
+    // The local demo launches the MCP server with --tenant/--agent-id, which
+    // requires the dev-only header-tenant flag (refused in production).
+    ALLOW_HEADER_TENANT: 'true',
   };
 }
 

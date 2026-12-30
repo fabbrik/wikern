@@ -99,6 +99,9 @@ importers:
 
   apps/mcp:
     dependencies:
+      '@wikern/identity':
+        specifier: workspace:*
+        version: link:../../packages/identity
       '@wikern/ingestion':
         specifier: workspace:*
         version: link:../../packages/ingestion

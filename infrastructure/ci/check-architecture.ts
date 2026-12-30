@@ -72,8 +72,9 @@ const ALLOWED_EDGES: Readonly<Record<string, readonly string[]>> = {
   // uses ingestion/knowledge/retrieval read helpers; it owns no domain tables.
   api: ['wiki', 'ingestion', 'identity', 'retrieval', 'knowledge', 'agent-platform', 'governance', 'billing'],
   // MCP is a thin stdio surface over the wiki loop plus read helpers. It owns
-  // no data and reaches the database only through these modules.
-  mcp: ['wiki', 'ingestion', 'knowledge', 'retrieval'],
+  // no data and reaches the database only through these modules. It imports
+  // identity to authenticate agent credentials and enforce scopes per call.
+  mcp: ['wiki', 'ingestion', 'knowledge', 'retrieval', 'identity'],
   web: [],
   // 'billing' added in Story 1.9. Metering must read EVERY tenant's rows to
   // attribute storage, which needs the BYPASSRLS credential — and AD-6 keeps

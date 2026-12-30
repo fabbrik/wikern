@@ -16,8 +16,8 @@ Validation must be evidence-based: run the narrowest useful check while iteratin
 
 ## Test inventory
 
-- **Unit (`tests/unit/`):** architecture check rules, canonical/audit hashing, config (`config`, `config-header-tenant`), content-by-reference, route/control enforcement, events, hybrid search, IDs, identity credential token/scope helpers, MCP protocol, observability, rate limits, retention floor, runbooks, secrets, SSRF, synthesis, tenant context, wiki API contract/validation (writes + reads).
-- **Integration (`tests/integration/`):** API contract (including concurrent idempotency), bearer authentication/identity lifecycle/CLI provisioning/scoped authorization, audit ledger, health, local environment config, official MCP SDK client compatibility, outbox, rate limit, retention, tenant isolation, usage, wiki loop (DB + stdio MCP), HTTP wiki API loop/idempotency/tenant isolation, read/list parity, page history/traversal, plus framework demo scripts.
+- **Unit (`tests/unit/`):** architecture check rules, canonical/audit hashing, config (`config`, `config-header-tenant`), content-by-reference, route/control enforcement, events, hybrid search, IDs, identity credential token/scope helpers, MCP protocol and MCP auth/tool-scope mapping, observability, rate limits, retention floor, runbooks, secrets, SSRF, synthesis, tenant context, wiki API contract/validation (writes + reads).
+- **Integration (`tests/integration/`):** API contract (including concurrent idempotency), bearer authentication/identity lifecycle/CLI provisioning/scoped authorization, MCP credential auth/tool scopes/revocation/gated dev fallback, audit ledger, health, local environment config, official MCP SDK client compatibility, outbox, rate limit, retention, tenant isolation, usage, wiki loop (DB + stdio MCP), HTTP wiki API loop/idempotency/tenant isolation, read/list parity, page history/traversal, plus framework demo scripts.
 - **Examples (`examples/`):** real framework clients (`@langchain/mcp-adapters` + LangGraph, `@google/adk` `McpToolset`) drive the same stdio MCP server; scripted/no LLM credentials.
 
 ## Running integration tests against Compose
@@ -34,7 +34,7 @@ Known environment constraints encountered in this repo:
 - **Docs/config/task-state only:** `pnpm verify` (also validate config with `opencode debug config`/`opencode debug agents` and `opencode reload` if `opencode.jsonc` changed); no app behavior change.
 - **Localized package/unit change:** targeted unit test(s) → `pnpm verify`.
 - **Database/migration/tenant/auth behavior:** targeted unit + relevant integration suite against Compose; run `pnpm verify`; confirm architecture check migration/RLS rules.
-- **MCP/protocol change:** `tests/unit/mcp-protocol.test.ts`, `tests/integration/mcp-official-client.test.ts`, `tests/integration/wiki-loop.test.ts`; demo smoke if relevant.
+- **MCP/protocol change:** `tests/unit/mcp-protocol.test.ts`, `tests/unit/mcp-auth.test.ts`, `tests/integration/mcp-official-client.test.ts`, `tests/integration/wiki-loop.test.ts`, `tests/integration/mcp-auth.test.ts`; demo smoke if relevant.
 - **Documentation claims:** check `tests/unit/runbooks.test.ts` when touching `docs/runbooks/`.
 
 ## Failure escalation

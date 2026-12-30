@@ -44,6 +44,11 @@ export interface Config {
    * outright in production rather than merely discouraged.
    */
   readonly allowHeaderTenant: boolean;
+  /**
+   * Optional scoped agent bearer credential for the stdio MCP server (role
+   * `mcp` only). Never logged or echoed in configuration errors.
+   */
+  readonly agentToken: string | undefined;
 }
 
 export class ConfigError extends Error {
@@ -168,6 +173,12 @@ export function loadConfig(role: ProcessRole, env: Env = process.env): Config {
     );
   }
 
+  let agentToken: string | undefined;
+  if (role === 'mcp') {
+    const raw = env['WIKERN_AGENT_TOKEN'];
+    if (raw !== undefined && raw.trim() !== '') agentToken = raw.trim();
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return Object.freeze({
@@ -180,5 +191,6 @@ export function loadConfig(role: ProcessRole, env: Env = process.env): Config {
     objectStorage,
     port,
     allowHeaderTenant,
+    agentToken,
   });
 }
