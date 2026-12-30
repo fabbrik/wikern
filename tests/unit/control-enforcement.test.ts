@@ -80,7 +80,12 @@ test('every problem is reported at once, not just the first', () => {
   //
   // Nothing is wired at all, so every enforced control is missing; plus one
   // unenforced control wired, so both directions appear together.
-  registerEnforcement('authorization');
+  const stillOpen = (Object.entries(CONTROL_STATUS) as Array<[ControlName, { enforced: boolean }]>).find(
+    ([, status]) => !status.enforced,
+  );
+  assert.ok(stillOpen, 'expected at least one unenforced control while audit/channel controls remain');
+  const [openName] = stillOpen;
+  registerEnforcement(openName);
 
   assert.throws(
     () => assertEnforcementWired(),
@@ -88,7 +93,7 @@ test('every problem is reported at once, not just the first', () => {
       assert.ok(error instanceof ControlEnforcementError);
       assert.ok(error.problems.length >= 3, `expected several problems, got ${error.problems.length}`);
       assert.ok(error.problems.some((p) => p.includes('validation')));
-      assert.ok(error.problems.some((p) => p.includes('authorization')));
+      assert.ok(error.problems.some((p) => p.includes(openName)));
       return true;
     },
   );

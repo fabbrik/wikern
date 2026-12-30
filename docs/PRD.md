@@ -21,7 +21,7 @@ The direction is inspired by Andrej Karpathy's LLM Wiki pattern (see `README.md`
 - **Wiki loop (`@wikern/wiki`):** `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, `saveDiscovery`; immutable raw sources with provenance to exact page versions; version-pinned citations and replayable retrieval receipts.
 - **MCP stdio server (`apps/mcp`):** tools `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, `read_receipt`.
 - **HTTP wiki API (`apps/api`):** `POST /api/v1/wiki/{sources,sources/:sourceId/update,query,discoveries}` over the same loop plus read/list endpoints (`GET /api/v1/wiki/{pages,pages/:slug,pages/:slug/history,pages/:slug/reachable,versions/:versionId,sources,receipts/:receiptId}`), with contract validation, required idempotency keys on writes, rate limits, standard errors, and OpenAPI at `/api/v1/openapi.json`.
-- **HTTP authentication:** tenant-bound, revocable agent bearer credentials (`@wikern/identity`, hashed at rest, CLI-provisioned) enforced on non-public routes; gated `ALLOW_HEADER_TENANT` fallback remains dev/test only.
+- **HTTP authentication and authorization:** tenant-bound, revocable agent bearer credentials (`@wikern/identity`, hashed at rest, CLI-provisioned) enforced on non-public routes; per-action credential scopes (exact, namespace `prefix.*`, or `*`) enforced by the contract preHandler for every protected endpoint; gated `ALLOW_HEADER_TENANT` fallback remains dev/test only.
 - **Knowledge:** append-only page versions, links/backlinks, page history, list pages.
 - **Retrieval:** lexical search; optional embedding provider interface; retrieval receipts.
 - **Platform:** Fastify HTTP API, worker/outbox/audit/retention/billing foundations, PostgreSQL RLS tenant isolation, Docker Compose local environment.
@@ -30,7 +30,7 @@ The direction is inspired by Andrej Karpathy's LLM Wiki pattern (see `README.md`
 
 ## Known limits / non-goals for this preview
 
-- Authorization/scopes and user/session identity are incomplete: any valid agent credential can call all endpoints in its tenant; local APIs also retain a gated tenant-header fallback, and MCP still takes `--tenant`.
+- User/session identity, role hierarchies, per-resource ACLs, and effective permission-set administration are incomplete: endpoint authorization is credential-scope based, a `*` credential can call all endpoints in its tenant, local APIs retain a gated tenant-header fallback that bypasses credential scopes, and MCP still takes `--tenant`.
 - No bundled LLM synthesis provider; default synthesis is deterministic extractive.
 - No bundled production embedding provider; query mode is lexical only.
 - `apps/web` validates configuration/RLS; it is not yet a browser UI.

@@ -55,7 +55,7 @@ import {
 } from '@wikern/wiki';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
-import { resolvePrincipal, type RequestPrincipal } from '../auth.ts';
+import { attachAuthPool, requirePrincipal, type RequestPrincipal } from '../auth.ts';
 import { readKey, runIdempotent } from '../idempotency.ts';
 
 const SourceSchema = Type.Object({
@@ -239,17 +239,20 @@ const SaveDiscoveryResultSchema = Type.Object({
 const IdempotencyErrorResponses = {
   400: ErrorSchema,
   401: ErrorSchema,
+  403: ErrorSchema,
   409: ErrorSchema,
 } as const;
 
 const ListReadErrorResponses = {
   400: ErrorSchema,
   401: ErrorSchema,
+  403: ErrorSchema,
 } as const;
 
 const DetailReadErrorResponses = {
   400: ErrorSchema,
   401: ErrorSchema,
+  403: ErrorSchema,
   404: ErrorSchema,
 } as const;
 
@@ -269,6 +272,7 @@ const WIKI_SECURITY = {
   auditBehavior: 'none',
   errors: [
     'invalid_request',
+    'forbidden',
     'unauthenticated',
     'idempotency_key_required',
     'idempotency_key_reuse',
@@ -360,7 +364,7 @@ export const listPagesEndpoint = defineEndpoint({
   authorization: { action: 'wiki.page.list', resourceType: 'page' },
   querystring: LimitQuerySchema,
   response: { 200: ListPagesResultSchema, ...ListReadErrorResponses },
-  errors: ['invalid_request', 'unauthenticated'],
+  errors: ['invalid_request', 'forbidden', 'unauthenticated'],
 });
 
 export const readPageEndpoint = defineEndpoint({
@@ -371,7 +375,7 @@ export const readPageEndpoint = defineEndpoint({
   authorization: { action: 'wiki.page.read', resourceType: 'page' },
   params: Type.Object({ slug: SlugSchema }),
   response: { 200: PageDetailSchema, ...DetailReadErrorResponses },
-  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+  errors: ['invalid_request', 'forbidden', 'unauthenticated', 'not_found'],
 });
 
 export const pageHistoryEndpoint = defineEndpoint({
@@ -383,7 +387,7 @@ export const pageHistoryEndpoint = defineEndpoint({
   params: Type.Object({ slug: SlugSchema }),
   querystring: LimitQuerySchema,
   response: { 200: PageHistoryResultSchema, ...DetailReadErrorResponses },
-  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+  errors: ['invalid_request', 'forbidden', 'unauthenticated', 'not_found'],
 });
 
 export const pageReachableEndpoint = defineEndpoint({
@@ -395,7 +399,7 @@ export const pageReachableEndpoint = defineEndpoint({
   params: Type.Object({ slug: SlugSchema }),
   querystring: DepthQuerySchema,
   response: { 200: PageReachableResultSchema, ...DetailReadErrorResponses },
-  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+  errors: ['invalid_request', 'forbidden', 'unauthenticated', 'not_found'],
 });
 
 export const readVersionEndpoint = defineEndpoint({
@@ -406,7 +410,7 @@ export const readVersionEndpoint = defineEndpoint({
   authorization: { action: 'wiki.version.read', resourceType: 'page_version' },
   params: Type.Object({ versionId: Type.String({ format: 'uuid' }) }),
   response: { 200: PageSchema, ...DetailReadErrorResponses },
-  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+  errors: ['invalid_request', 'forbidden', 'unauthenticated', 'not_found'],
 });
 
 export const listSourcesEndpoint = defineEndpoint({
@@ -417,7 +421,7 @@ export const listSourcesEndpoint = defineEndpoint({
   authorization: { action: 'wiki.source.list', resourceType: 'source' },
   querystring: LimitQuerySchema,
   response: { 200: ListSourcesResultSchema, ...ListReadErrorResponses },
-  errors: ['invalid_request', 'unauthenticated'],
+  errors: ['invalid_request', 'forbidden', 'unauthenticated'],
 });
 
 export const readReceiptEndpoint = defineEndpoint({
@@ -428,7 +432,7 @@ export const readReceiptEndpoint = defineEndpoint({
   authorization: { action: 'wiki.receipt.read', resourceType: 'retrieval_receipt' },
   params: Type.Object({ receiptId: Type.String({ format: 'uuid' }) }),
   response: { 200: ReceiptSchema, ...DetailReadErrorResponses },
-  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+  errors: ['invalid_request', 'forbidden', 'unauthenticated', 'not_found'],
 });
 
 function iso(value: Date | string): string {
@@ -622,13 +626,8 @@ type AuthenticatedWriteResult =
   | { readonly ok: true; readonly principal: RequestPrincipal; readonly key: string }
   | { readonly ok: false };
 
-async function readTenantAndKey(
-  pool: pg.Pool,
-  request: FastifyRequest,
-  reply: FastifyReply,
-): Promise<AuthenticatedWriteResult> {
-  const principal = await resolvePrincipal(pool, request, reply);
-  if (principal === undefined) return { ok: false };
+function readTenantAndKey(request: FastifyRequest, reply: FastifyReply): AuthenticatedWriteResult {
+  const principal = requirePrincipal(request);
 
   const key = readKey(request, reply);
   if (key === undefined) return { ok: false };
@@ -651,8 +650,7 @@ async function executeRead(
   reply: FastifyReply,
   run: (uow: UnitOfWork) => Promise<unknown>,
 ): Promise<FastifyReply> {
-  const principal = await resolvePrincipal(pool, request, reply);
-  if (principal === undefined) return reply;
+  const principal = requirePrincipal(request);
 
   try {
     const body = await withTenant(pool, principal.tenantId, run);
@@ -663,12 +661,14 @@ async function executeRead(
 }
 
 export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
+  attachAuthPool(app, pool);
+
   registerEndpoint(
     app,
     API_PREFIX,
     ingestSourceEndpoint,
     async (request, reply) => {
-      const auth = await readTenantAndKey(pool, request, reply);
+      const auth = readTenantAndKey(request, reply);
       if (!auth.ok) return reply;
 
       const body = request.body as {
@@ -699,7 +699,7 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
     API_PREFIX,
     updateWikiEndpoint,
     async (request, reply) => {
-      const auth = await readTenantAndKey(pool, request, reply);
+      const auth = readTenantAndKey(request, reply);
       if (!auth.ok) return reply;
 
       const { sourceId } = request.params as { sourceId: string };
@@ -737,7 +737,7 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
     API_PREFIX,
     queryWikiEndpoint,
     async (request, reply) => {
-      const auth = await readTenantAndKey(pool, request, reply);
+      const auth = readTenantAndKey(request, reply);
       if (!auth.ok) return reply;
 
       const body = request.body as { query: string; limit?: number };
@@ -766,7 +766,7 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
     API_PREFIX,
     saveDiscoveryEndpoint,
     async (request, reply) => {
-      const auth = await readTenantAndKey(pool, request, reply);
+      const auth = readTenantAndKey(request, reply);
       if (!auth.ok) return reply;
 
       const body = request.body as {

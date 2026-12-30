@@ -3,10 +3,10 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** STORY-0005 agent bearer auth `446420a Add agent bearer authentication for HTTP API` (prior: `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
+- **Last committed baseline:** STORY-0006 scoped authorization (commit following `3074d67 Add agent bearer authentication for HTTP API`; prior: `3611671` rename, `ed7762b`, `de7380f`, `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
 - **Framework installation:** completed and committed locally; nothing pushed.
-- **Latest feature slice (committed locally, not pushed):** STORY-0005 Stage 1 agent bearer authentication — migration `0013_identity_credentials.sql`, `@wikern/identity` credential lifecycle, `apps/api/src/auth.ts` resolver on all non-public routes, CLI provisioning in `apps/worker/src/identity-cli.ts`, `CONTROL_STATUS.auth.enforced=true`.
-- **Current capabilities:** wiki loop + stdio MCP server + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth (authorization/scopes not yet enforced) + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, MCP still `--tenant`, web is config check only).
+- **Latest slice (committed locally, not pushed):** STORY-0006 Stage 2 credential scope authorization — migration `0014_credential_scopes.sql`, `allowsAction` in `@wikern/identity`, contract preHandler auth+authz (`403 forbidden`), CLI `--scope`, `CONTROL_STATUS.authorization.enforced=true`.
+- **Current capabilities:** wiki loop + stdio MCP server + full HTTP wiki loop/read/list/history/traversal endpoints + HTTP agent bearer auth with per-action credential scope authorization + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits remain (no bundled LLM/embedding provider, MCP still `--tenant`, web is config check only; users/roles/ACLs future).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -112,11 +112,28 @@
 - Additional Compose-network suites passed after rename: `health`, `rate-limit`, `tenant-isolation`, `audit-ledger` (65) and `outbox`, `retention`, `usage`, `wiki-loop`, `mcp-official-client` (58).
 - Fresh `wikern` Postgres/Valkey stack migration applied all 13 migrations; full `pnpm test:integration` not run (minio/mc image unavailable; local-environment needs Docker CLI in test container).
 
+## Decisions made (2026-12-29 STORY-0006 scoped authorization)
+
+- Added migration 0014 `scopes text[] NOT NULL DEFAULT '{}'` to `agent_credential`; existing credentials fail closed until reissued.
+- `@wikern/identity` requires non-empty validated scopes on issuance (deduped), stores/returns scopes through authentication/revocation, and exposes `allowsAction` for exact actions, `*`, and `prefix.*` wildcards.
+- `registerEndpoint` preHandler now authenticates + authorizes every non-public route against the contract's `authorization.action`; denied scope returns standard `403 forbidden`; `request.wikernPrincipal` is stored for handlers; route modules call `attachAuthPool`.
+- Handlers read `requirePrincipal(request)` rather than re-resolving; protected contracts document 403; CLI `identity:issue` requires comma-separated `--scope`.
+- `CONTROL_STATUS.authorization.enforced=true` with `registerEnforcement('authorization')` in `auth.ts`; gated dev header fallback still bypasses credential scope checks locally; full users/roles/ACL permission sets remain future work.
+
+## Validation (STORY-0006)
+
+- Migration 0014 applied to local `wikern` DB (14/14 total).
+- `pnpm run check:architecture` passed; `pnpm run typecheck` passed.
+- Unit: `node --test tests/unit/identity-credentials.test.ts tests/unit/control-enforcement.test.ts tests/unit/wiki-api.test.ts` — 20 passed, 0 failed; full `pnpm verify` — 228 unit tests passed (0 failed).
+- Compose-network integration: `auth` + `api-contract` + `wiki-api` — 32 passed, 0 failed (scope allow/deny/wildcards/legacy fail-closed/CLI scopes); `health` + `rate-limit` + `tenant-isolation` — 39 passed, 0 failed.
+- Full `pnpm test:integration` not run (minio/mc image unavailable; local-environment needs Docker CLI in test container).
+
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 through STORY-0005 and project rename are committed locally; push requires explicit approval.
-- Authorization/scopes (Story 3.2) and MCP credential auth remain unimplemented; any valid API credential currently acts across its tenant and MCP uses `--tenant`. Preview must not be exposed publicly.
+- STORY-0001 through STORY-0006 and project rename are committed locally; push requires explicit approval.
+- User/session/role/effective permission-set/per-resource ACL models and MCP credential auth remain unimplemented; a `*` credential acts across its tenant, dev header fallback bypasses scopes locally, and MCP uses `--tenant`. Preview must not be exposed publicly.
+- `CONTROL_STATUS.audit` remains unenforced (audit calls are handler/domain conventions pending enforcement design).
 - Product roadmap items (stale/conflict detection, maintenance workflows, connectors/framework adapters) remain planned and need scoping/story definition before work starts.
 - Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
 
@@ -126,4 +143,4 @@
 
 ## Next action
 
-Next options: implement Stage 2 authorization/scopes (Story 3.2) and MCP credential auth under ADR 0002, or define product roadmap stories (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until authorization and MCP auth land. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+Next options: MCP credential auth (reuse scopes), user/role/effective permission-set model, or define product roadmap stories (stale/conflict detection, maintenance workflows, connectors). Keep API/MCP private until full identity and MCP auth land. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.

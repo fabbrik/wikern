@@ -9,14 +9,16 @@
  * REQUIRED, so omitting one is a compile error rather than a review finding —
  * the same move that makes `emit()` and `audit()` impossible to call wrongly.
  *
- * `auth` and `authorization` are DECLARED here but only partly enforced at MVP:
- * authentication is Story 2.3 and the effective permission set is Story 3.2.
- * They are declared now anyway, because retrofitting a required field across an
- * existing endpoint set is the expensive version of this.
+ * `auth` and `authorization` are enforced in the preHandler below: protected
+ * routes resolve a bearer credential (or gated dev header fallback) through
+ * `authorizeContractRequest`, which checks the declared authorization action
+ * against the credential's scopes. Handlers read the resolved principal rather
+ * than re-authenticating.
  */
 
 import type { TSchema } from '@sinclair/typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
+import { authorizeContractRequest } from './auth.ts';
 import { registerEnforcement } from './controls.ts';
 import { currentRateLimitStore, enforce, principalFor } from './rate-limit.ts';
 import { IDEMPOTENCY_HEADER } from './idempotency.ts';
@@ -129,6 +131,15 @@ export function registerEndpoint<T extends TSchema | undefined = undefined>(
         rule: contract.rateLimit,
       });
       if (!allowed) return reply;
+
+      if (contract.auth !== 'public') {
+        const pool = request.server.wikernAuthPool;
+        if (pool === undefined) {
+          throw new Error('authentication pool is not configured for protected routes');
+        }
+        const authorized = await authorizeContractRequest(pool, request, reply, contract.authorization);
+        if (!authorized) return reply;
+      }
 
       if (contract.idempotency === 'key-required') {
         const key = request.headers[IDEMPOTENCY_HEADER];

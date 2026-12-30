@@ -9,18 +9,37 @@
  * Development/test fallback: the gated `X-Wikern-Tenant-Id` header remains
  * available only when `ALLOW_HEADER_TENANT=true`, which production refuses.
  *
- * Authorization (per-action permissions/scopes) is still unenforced and owned
- * by Story 3.2; this module proves WHO and WHICH TENANT, not what they may do.
+ * Authorization: each protected endpoint contract declares an action; bearer
+ * credentials must include a matching scope (`*`, exact action, or `prefix.*`).
+ * Empty/legacy credentials fail closed. The gated development header fallback
+ * bypasses scope checks locally because it is already a local stand-in refused
+ * in production.
  */
 
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withTenant, type PoolLike } from '@wikern/shared';
-import { InvalidCredentialError, authenticateCredential, parseCredentialToken } from '@wikern/identity';
+import {
+  InvalidCredentialError,
+  allowsAction,
+  authenticateCredential,
+  parseCredentialToken,
+} from '@wikern/identity';
 import { registerEnforcement } from './controls.ts';
+import type { AuthorizationRule } from './contract.ts';
 import { TENANT_HEADER, resolveTenant } from './tenant-context.ts';
 
 // Declared in CONTROL_STATUS, enforced here next to the implementation.
 registerEnforcement('auth');
+registerEnforcement('authorization');
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    wikernAuthPool?: PoolLike;
+  }
+  interface FastifyRequest {
+    wikernPrincipal?: RequestPrincipal;
+  }
+}
 
 export type RequestPrincipal =
   | {
@@ -29,11 +48,26 @@ export type RequestPrincipal =
       readonly actorType: 'agent';
       readonly actorId: string;
       readonly credentialId: string;
+      readonly scopes: readonly string[];
     }
   | {
       readonly authMode: 'header';
       readonly tenantId: string;
     };
+
+/** Attach the request-path pool used by the contract auth/authz preHandler. */
+export function attachAuthPool(app: FastifyInstance, pool: PoolLike): void {
+  if (!app.hasDecorator('wikernAuthPool')) app.decorate('wikernAuthPool', pool);
+}
+
+/** Principal resolved by the contract preHandler for this request. */
+export function requirePrincipal(request: FastifyRequest): RequestPrincipal {
+  const principal = request.wikernPrincipal;
+  if (principal === undefined) {
+    throw new Error('request principal was not resolved before handler execution');
+  }
+  return principal;
+}
 
 function replyUnauthenticated(request: FastifyRequest, reply: FastifyReply): undefined {
   void reply.code(401).send({
@@ -88,6 +122,7 @@ export async function resolvePrincipal(
         actorType: 'agent',
         actorId: authenticated.agentId,
         credentialId: authenticated.credentialId,
+        scopes: authenticated.scopes,
       };
     } catch (error) {
       if (error instanceof InvalidCredentialError) return replyUnauthenticated(request, reply);
@@ -102,4 +137,35 @@ export async function resolvePrincipal(
   const tenantId = resolveTenant(request, reply);
   if (tenantId === undefined) return undefined;
   return { authMode: 'header', tenantId };
+}
+
+/**
+ * Authenticate and authorize a request against its contract rule. Called by
+ * `registerEndpoint`'s preHandler so every protected route enforces the same
+ * path and no handler can forget the check.
+ */
+export async function authorizeContractRequest(
+  pool: PoolLike,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  rule: AuthorizationRule,
+): Promise<boolean> {
+  const principal = await resolvePrincipal(pool, request, reply);
+  if (principal === undefined) return false;
+
+  if (
+    rule !== 'none' &&
+    principal.authMode === 'credential' &&
+    !allowsAction(principal.scopes, rule.action)
+  ) {
+    void reply.code(403).send({
+      code: 'forbidden',
+      correlationId: request.correlationId,
+      retryable: false,
+    });
+    return false;
+  }
+
+  request.wikernPrincipal = principal;
+  return true;
 }

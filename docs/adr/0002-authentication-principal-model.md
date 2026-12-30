@@ -1,9 +1,9 @@
 # ADR 0002 — Authenticate request principals with tenant-bound hashed credentials
 
-- **Status:** Accepted (Stage 1 implemented in STORY-0005; Stages 2+ remain planned)
+- **Status:** Accepted (Stages 1–2 implemented in STORY-0005/STORY-0006; full user/role models and MCP auth remain planned)
 - **Date:** 2026-12-29
-- **Deciders:** Repository maintainer(s) (approved Stage 1 via "continue" with recommended defaults)
-- **Related:** `apps/api/src/auth.ts`, `apps/api/src/controls.ts`, `packages/identity`, `migrations/0013_identity_credentials.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, `docs/stories/STORY-0005-agent-bearer-auth.md`
+- **Deciders:** Repository maintainer(s) (approved Stage 1 via "continue" with recommended defaults; Stage 2 implemented as the next slice)
+- **Related:** `apps/api/src/auth.ts`, `apps/api/src/contract.ts`, `apps/api/src/controls.ts`, `packages/identity`, `migrations/0013_identity_credentials.sql`, `migrations/0014_credential_scopes.sql`, `docs/ARCHITECTURE.md`, `docs/PRD.md`, `docs/stories/STORY-0005-agent-bearer-auth.md`, `docs/stories/STORY-0006-scoped-authorization.md`
 
 ## Context
 
@@ -55,7 +55,7 @@ Implement authentication in bounded stages, starting with agent API credentials 
 
 1. Opaque tenant-bound agent credentials accepted (OIDC/JWT deferred).
 2. Provisioning is a worker-environment CLI (`pnpm identity:issue` / `pnpm identity:revoke`) connecting with `DATABASE_URL` inside `withTenant`; it writes audit entries and prints the token once.
-3. Authorization/scopes remain pending Story 3.2; `CONTROL_STATUS.authorization` stays unenforced and any valid credential may call endpoints within its own tenant. `CONTROL_STATUS.auth` is enforced.
+3. Stage 1 kept authorization pending; Stage 2 later enforced endpoint authorization with credential scopes (`CONTROL_STATUS.authorization=true`), while full user/role/ACL models remain future work.
 4. MCP credential support is a follow-up; MCP still uses `--tenant` locally and must not be exposed publicly.
 
 ## Implemented Stage 1 evidence
@@ -64,7 +64,15 @@ Implement authentication in bounded stages, starting with agent API credentials 
 - `@wikern/identity` exposes `createAgent`, `issueCredential`, `authenticateCredential`, `revokeCredential`, and token helpers; `apps/api/src/auth.ts` enforces bearer auth with the gated header fallback; all non-public organization and wiki routes resolve principals through it.
 - Unit tests `tests/unit/identity-credentials.test.ts` and integration `tests/integration/auth.test.ts` cover token parsing, hashed storage, expiry/revocation, cross-tenant denial, bearer-authorized loop attribution, and CLI provisioning. `pnpm verify` and targeted Compose-network integration suites pass.
 
+## Stage 2 implemented — credential scope authorization (STORY-0006)
+
+- Migration `0014_credential_scopes.sql` adds `scopes text[] NOT NULL DEFAULT '{}'` to `agent_credential`; existing credentials default to empty scopes and fail closed for protected actions until reissued.
+- `@wikern/identity` requires a non-empty validated scope list at issuance (exact action, namespace `prefix.*`, or `*`), stores/dedupes it, returns it with authentication, and exposes `allowsAction`.
+- `registerEndpoint` preHandler calls `authorizeContractRequest` for every non-public route: it resolves the principal, checks the contract's `authorization.action` against credential scopes, returns standard `403 forbidden` on denial, and stores `request.wikernPrincipal` for handlers. Legacy empty-scope credentials authenticate but are denied.
+- `CONTROL_STATUS.authorization` is enforced with `registerEnforcement('authorization')` adjacent to enforcement in `apps/api/src/auth.ts`. The gated dev header fallback bypasses scope checks locally (and remains refused in production).
+- Dev header fallback bypass, users/sessions/roles, per-resource ACLs, effective permission-set administration, and authorization epochs remain future work; MCP still uses `--tenant`.
+- Evidence: unit `identity-credentials.test.ts` (scope matching) and composition/control tests; integration `auth.test.ts` covers scoped allow/deny, namespace/global wildcards, CLI `--scope`, and legacy empty scopes fail closed; `pnpm verify` and targeted Compose-network integration pass.
+
 ## Validation / follow-up
 
-- Stage 2 (Story 3.2): users/roles/effective permission sets + credential scopes; only then mark `authorization` enforced.
-- Follow-up: MCP credential support, credential rotation/admin API if needed, and removing the development header stand-in once clients/tests migrate.
+- Follow-up: user/role/effective permission-set administration and per-resource ACLs; MCP credential support; credential rotation/admin API if needed; and removing the development header stand-in once clients/tests migrate.

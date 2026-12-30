@@ -1,37 +1,37 @@
 # Current Task
 
-- **Task ID:** 2026-12-29-story-0005-agent-bearer-auth
-- **Title:** Authenticate API requests with tenant-bound agent credentials
+- **Task ID:** 2026-12-29-story-0006-scoped-authorization
+- **Title:** Enforce endpoint authorization with credential scopes
 - **Status:** Completed
-- **Track:** C — Architecture/security (ADR 0002 Stage 1)
+- **Track:** C — Architecture/security (ADR 0002 Stage 2)
 - **Workflow:** `.ai/workflows/ARCHITECTURE.md` + `.ai/workflows/FEATURE.md`
-- **Story:** `docs/stories/STORY-0005-agent-bearer-auth.md`
-- **ADR:** `docs/adr/0002-authentication-principal-model.md` (Accepted Stage 1)
-- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002, CODE_MAP rows), L2 (`apps/api/src/{main,server,contract,controls,tenant-context,idempotency,routes/wiki,routes/organizations}.ts`, `packages/identity`, `packages/shared/src/{config,tenant,audit-entry}.ts`, `migrations/0002,0005,0012`, postgres init grants, worker main, existing integration tests).
+- **Story:** `docs/stories/STORY-0006-scoped-authorization.md`
+- **ADR:** `docs/adr/0002-authentication-principal-model.md`
+- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/ARCHITECTURE.md`, ADR 0002, CODE_MAP), L2 (`apps/api/src/{auth,contract,controls,routes/*}.ts`, `packages/identity/src/*`, `migrations/0013`, `apps/worker/src/identity-cli.ts`, auth tests).
 
 ## Objective
 
-Implement ADR 0002 Stage 1: tenant-bound hashed agent bearer credentials owned by `@wikern/identity`, enforced on all non-public HTTP routes while keeping the gated dev/test header stand-in.
+Enforce declared per-action authorization rules for bearer credentials via credential scopes and make `CONTROL_STATUS.authorization` honest.
 
 ## Acceptance criteria
 
-All criteria in `docs/stories/STORY-0005-agent-bearer-auth.md` are verified.
+All criteria in `docs/stories/STORY-0006-scoped-authorization.md` are verified.
 
 ## Modified/added files
 
-- Added: `migrations/0013_identity_credentials.sql`, `packages/identity/src/internal/credentials.ts`, `apps/api/src/auth.ts`, `apps/worker/src/identity-cli.ts`, `tests/unit/identity-credentials.test.ts`, `tests/integration/auth.test.ts`, `docs/stories/STORY-0005-agent-bearer-auth.md`
-- Updated: `packages/identity/src/index.ts`, `apps/api/src/{controls,tenant-context,routes/organizations,routes/wiki}.ts`, `apps/api/package.json`, `apps/worker/package.json`, root `package.json`, `infrastructure/ci/check-architecture.ts`, `infrastructure/docker/docker-compose.yml`, README/docs/ADR/stories/state/metrics/review.
-- Rename prerequisite committed separately as `3611671 Rename project references to Wikern`.
+- Added: `migrations/0014_credential_scopes.sql`, `docs/stories/STORY-0006-scoped-authorization.md`
+- Updated: `packages/identity/src/{index,internal/credentials}.ts`, `apps/api/src/{auth,contract,controls,routes/organizations,routes/wiki}.ts`, `apps/worker/src/identity-cli.ts`, `tests/unit/{identity-credentials,control-enforcement}.test.ts`, `tests/integration/auth.test.ts`, README/docs/ADR/stories/state/metrics/review.
+- Depends on prior local commits `3611671` (Wikern rename) and `3074d67` (bearer auth Stage 1).
 
 ## Validation
 
-- `pnpm run check:architecture`: passed (16 modules; 19 migration tables RLS-enabled/forced/policied)
+- `pnpm run check:architecture`: passed
 - `pnpm run typecheck`: passed
-- Unit targeted: `node --test tests/unit/wiki-api.test.ts tests/unit/identity-credentials.test.ts` — 12 passed, 0 failed
-- Integration Compose-network: `auth.test.ts` + `api-contract.test.ts` + `wiki-api.test.ts` — 31 passed, 0 failed
-- `pnpm verify`: architecture check, typecheck, 227 unit tests passed (0 failed) — confirm final run
-- Full `pnpm test:integration` not run: `minio/mc` image unavailable
+- Unit targeted: 20 passed; full `pnpm verify`: **228 unit tests passed (0 failed)**
+- Compose-network integration: `auth` + `api-contract` + `wiki-api`: **32 passed, 0 failed**; `health` + `rate-limit` + `tenant-isolation`: **39 passed, 0 failed**
+- Migration 0014 applied to local `wikern` DB (14/14 total)
+- Full `pnpm test:integration` not run: `minio/mc` unavailable; `local-environment` needs Docker CLI in test container
 
 ## Remaining work / next action
 
-- STORY-0005 committed locally; nothing pushed. Next options: Stage 2 authorization/scopes (Story 3.2) under ADR 0002, MCP credential support, or product roadmap scoping (stale/conflict detection, maintenance workflows, connectors).
+- STORY-0006 committed locally; nothing pushed. Next options: MCP credential auth (uses same identity scopes), full user/role/effective permission-set/ACL model, or product roadmap scoping (stale/conflict detection, maintenance workflows, connectors). `CONTROL_STATUS.audit` remains unenforced (handler-by-hand audit convention).

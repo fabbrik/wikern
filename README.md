@@ -24,14 +24,14 @@ Implemented today:
 - A framework-independent wiki loop in `@wikern/wiki`: `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery`. Raw sources are stored immutably with provenance to exact page versions; queries return version-pinned citations and persist a replayable retrieval receipt.
 - A stdio MCP server in `apps/mcp` exposing the loop as tools: `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, and `read_receipt`.
 - HTTP wiki loop and read/list endpoints in `apps/api` (see [HTTP API](#http-api)), using the same tenant-scoped loop, request validation, rate limits, idempotency contract, and error shape.
-- Agent bearer authentication for the HTTP API (`@wikern/identity`): tenant-bound credentials stored only as SHA-256 digests, revocable via CLI, with wiki writes attributed to the authenticated agent.
+- Agent bearer authentication and scoped authorization for the HTTP API (`@wikern/identity`): tenant-bound credentials stored only as SHA-256 digests, revocable via CLI, per-action credential scopes (`*`, namespace wildcards, or exact actions), and wiki writes attributed to the authenticated agent.
 
 Important limits:
 
 - Default synthesis is deterministic and extractive, not LLM-generated. An LLM-backed `WikiSynthesizer` implementing the seam in `@wikern/agent-platform` can be supplied by a caller, but no provider is bundled.
 - Embeddings have a provider interface but no bundled provider, so `query_wiki` currently reports `mode: "lexical"`.
 - Framework integrations are not shipped as adapters. Any MCP-capable framework can launch the server and use the tools above.
-- HTTP authentication is implemented for agents with bearer credentials, but authorization/scopes are not yet enforced: any valid credential can call every endpoint within its own tenant. The gated `ALLOW_HEADER_TENANT` tenant-header fallback remains local dev/test only and is refused in production. The MCP server still takes `--tenant <uuid>` (credential support is a follow-up). Do not expose the preview publicly.
+- HTTP authentication and endpoint-level authorization are implemented for agents with bearer credentials and explicit credential scopes. Users, sessions, role hierarchies, per-resource ACLs, and effective permission sets are not yet modeled; a credential granted `*` can call every endpoint in its tenant. The gated `ALLOW_HEADER_TENANT` tenant-header fallback remains local dev/test only (it bypasses credential scope checks) and is refused in production. The MCP server still takes `--tenant <uuid>` (credential support is a follow-up). Do not expose the preview publicly.
 - The web package validates configuration; it is not yet a browser UI. Some packages remain placeholders.
 
 The next capabilities — LLM-backed synthesis, maintenance/suggestion workflows, stale/conflict detection, and connectors — are planned, not shipped.
@@ -93,16 +93,16 @@ Read/list parity with the MCP read helpers:
 
 The four loop endpoints require an `Idempotency-Key` header; reads are naturally idempotent and do not. Every route validates input through the endpoint contract (also published at `GET /api/v1/openapi.json`). Replays return the original status/body; reuse with different content returns `409 idempotency_key_reuse`. Errors use `{ code, correlationId, retryable }`, with missing or other-tenant resources returning the same padded `404 not_found`.
 
-Non-public endpoints require `Authorization: Bearer <token>`, where the opaque token embeds its tenant id (`wikern_v1_<tenant-uuid>_<secret>`). In local development, `ALLOW_HEADER_TENANT=true` keeps a gated header fallback (`x-wikern-tenant-id`) for clients/tests; production refuses that flag. Authorization/scopes are not yet enforced (any valid credential acts across its tenant), so do not expose the API publicly.
+Non-public endpoints require `Authorization: Bearer <token>`, where the opaque token embeds its tenant id (`wikern_v1_<tenant-uuid>_<secret>`). Each protected endpoint contract declares an action (for example `wiki.page.read` or `organization.read`); the credential must carry a matching scope. Scopes support exact actions, namespace wildcards (`wiki.*`, `wiki.page.*`), and global `*`. Missing scopes return `403 forbidden` in the standard error shape; existing credentials without scopes fail closed. In local development, `ALLOW_HEADER_TENANT=true` keeps a gated header fallback (`x-wikern-tenant-id`) for clients/tests; production refuses that flag.
 
 Issue and revoke credentials with worker-role environment variables (same environment as migrations) and a seeded organization/tenant:
 
 ```sh
-pnpm identity:issue -- --tenant <tenant-uuid> --agent-name "local-agent" --label "dev"
+pnpm identity:issue -- --tenant <tenant-uuid> --agent-name "local-agent" --label "dev" --scope "wiki.*,organization.read"
 pnpm identity:revoke -- --tenant <tenant-uuid> --credential <credential-uuid>
 ```
 
-`identity:issue` prints the token once; only its SHA-256 digest is stored. Pass it as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...`.
+`identity:issue` prints the token once; only its SHA-256 digest is stored and scopes are stored on the credential. Pass the token as `Authorization: Bearer <token>` (no tenant header needed) to call `/api/v1/wiki/...` or `/api/v1/organizations/...` within its scopes.
 
 ## Cross-framework example
 
@@ -142,7 +142,7 @@ The Compose stack supplies development configuration and runs dependency install
 | `pnpm --filter @wikern/app-mcp start:env --tenant <uuid>` | Run the stdio MCP server with repo `.env` loaded and `WORKER_DATABASE_URL` removed |
 | `pnpm --filter @wikern/examples demo` | Run the deterministic two-framework demo against a local stack |
 | `pnpm db:migrate` | Apply migrations using host environment configuration |
-| `pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label>` | Issue an agent bearer credential (worker-role env); prints token once |
+| `pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes>` | Issue a scoped agent bearer credential (worker-role env); prints token once |
 | `pnpm identity:revoke -- --tenant <uuid> --credential <uuid>` | Revoke an agent credential |
 | `pnpm dev:down` | Stop the local stack and preserve volumes |
 | `pnpm dev:clean` | Stop the stack and delete its data volumes |

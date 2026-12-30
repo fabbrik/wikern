@@ -76,3 +76,15 @@
   - Follow-up: remove dev header stand-in and add MCP credential auth after clients/tests migrate.
 - **Validation evidence:** `check:architecture`; `typecheck`; unit 12 targeted (227 full); Compose-network integration `auth`+`api-contract`+`wiki-api` 31 pass (includes CLI provisioning/revocation); fresh-stack migration 0013 applied with RLS checks.
 - **Follow-ups:** Commit locally; do not push without approval.
+
+## 2026-12-29 — STORY-0006 scoped authorization
+
+- **Scope:** `migrations/0014_credential_scopes.sql`, `packages/identity`, `apps/api/src/{auth,contract,controls,routes/*}.ts`, `apps/worker/src/identity-cli.ts`, tests, ADR/docs/state.
+- **Reviewer:** Same-session review against ADR 0002 Stage 2 and story acceptance criteria; independent model review not used.
+- **Acceptance check:** migration 0014 adds scopes defaulting empty (fail closed); identity validates/dedupes/stores scopes and matches exact/wildcard actions; contract preHandler enforces declared action on every non-public route with standard 403 forbidden shape; handlers use request principal; CLI requires --scope; authorization control marked enforced with adjacent registration; existing header-fallback tests still pass; docs honest about dev fallback bypass and remaining user/role/ACL work.
+- **Findings:** no blocking or high-severity defects found.
+  - Low risk: dev header fallback bypasses scope checks by design in local/test config (same gated bypass as auth; production refuses); documented in README/ADR/PRD.
+  - Low risk: empty/legacy credentials remain authenticated but denied all protected actions until reissued; intentional fail-closed behavior covered by integration test.
+  - Remaining gap: users/roles/effective permission-set/ACL models, audit enforcement, MCP credential auth.
+- **Validation evidence:** migration 0014 applied (14/14); check:architecture; typecheck; targeted unit 20 pass; full `pnpm verify` 228 unit tests pass; Compose-network integration `auth`+`api-contract`+`wiki-api` 32 pass and `health`+`rate-limit`+`tenant-isolation` 39 pass.
+- **Follow-ups:** Commit locally; do not push without approval. Next likely MCP credential auth or full role/ACL permission model.

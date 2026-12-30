@@ -18,6 +18,7 @@ import { IDEMPOTENCY_HEADER } from '../../apps/api/src/idempotency.ts';
 import { MemoryRateLimitStore, setRateLimitStore } from '../../apps/api/src/rate-limit.ts';
 import {
   InvalidCredentialError,
+  InvalidIdentityInputError,
   authenticateCredential,
   createAgent,
   hashCredentialSecret,
@@ -85,16 +86,23 @@ async function issueFor(
   tenant: string,
   agentName: string,
   label: string,
+  scopes: readonly string[] = ['*'],
   expiresAt?: Date,
-): Promise<{ agentId: string; credentialId: string; token: string }> {
+): Promise<{ agentId: string; credentialId: string; token: string; scopes: readonly string[] }> {
   return withTenant(pool, tenant, async (uow) => {
     const agent = await createAgent(uow, { name: agentName });
     const issued = await issueCredential(uow, {
       agentId: agent.id,
       label,
+      scopes,
       ...(expiresAt !== undefined ? { expiresAt } : {}),
     });
-    return { agentId: agent.id, credentialId: issued.credential.id, token: issued.token };
+    return {
+      agentId: agent.id,
+      credentialId: issued.credential.id,
+      token: issued.token,
+      scopes: issued.credential.scopes,
+    };
   });
 }
 
@@ -125,9 +133,29 @@ after(async () => {
 test('identity package: issue, authenticate, expiry, revocation, and RLS isolation', async () => {
   const issued = await withTenant(pool, TENANT_A, async (uow) => {
     const agent = await createAgent(uow, { name: 'Lifecycle Agent' });
-    const credential = await issueCredential(uow, { agentId: agent.id, label: 'lifecycle' });
+    const credential = await issueCredential(uow, {
+      agentId: agent.id,
+      label: 'lifecycle',
+      scopes: ['wiki.page.read', 'wiki.page.list', 'wiki.page.read'],
+    });
     return { agent, credential };
   });
+  assert.deepEqual(issued.credential.credential.scopes, ['wiki.page.read', 'wiki.page.list']);
+
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        issueCredential(uow, { agentId: issued.agent.id, label: 'empty', scopes: [] }),
+      ),
+    InvalidIdentityInputError,
+  );
+  await assert.rejects(
+    () =>
+      withTenant(pool, TENANT_A, (uow) =>
+        issueCredential(uow, { agentId: issued.agent.id, label: 'bad', scopes: ['Bad Scope'] }),
+      ),
+    InvalidIdentityInputError,
+  );
 
   const token = issued.credential.token;
   const parts = parseCredentialToken(token);
@@ -151,6 +179,7 @@ test('identity package: issue, authenticate, expiry, revocation, and RLS isolati
     tenantId: TENANT_A,
     agentId: issued.agent.id,
     credentialId: issued.credential.credential.id,
+    scopes: ['wiki.page.read', 'wiki.page.list'],
   });
 
   // Wrong tenant context sees neither the row nor a valid credential.
@@ -171,7 +200,12 @@ test('identity package: issue, authenticate, expiry, revocation, and RLS isolati
   const expiresAt = new Date(Date.now() + 60_000);
   const expiring = await withTenant(pool, TENANT_A, async (uow) => {
     const agent = await createAgent(uow, { name: 'Expiring Agent' });
-    const credential = await issueCredential(uow, { agentId: agent.id, label: 'expiring', expiresAt });
+    const credential = await issueCredential(uow, {
+      agentId: agent.id,
+      label: 'expiring',
+      scopes: ['wiki.page.read'],
+      expiresAt,
+    });
     return credential;
   });
   const beforeExpiry = await withTenant(pool, TENANT_A, (uow) =>
@@ -318,7 +352,13 @@ test('HTTP bearer auth: loop attribution, tenant isolation, invalid/revoked/expi
   }
 
   // Expired credential is denied.
-  const expired = await issueFor(TENANT_A, 'Expired Agent', 'expired', new Date(Date.now() - 60_000));
+  const expired = await issueFor(
+    TENANT_A,
+    'Expired Agent',
+    'expired',
+    ['*'],
+    new Date(Date.now() - 60_000),
+  );
   const expiredRes = await app.inject({
     method: 'GET',
     url: `${API_PREFIX}/wiki/pages`,
@@ -363,6 +403,83 @@ test('HTTP bearer auth: loop attribution, tenant isolation, invalid/revoked/expi
   assert.equal(replay.body, first.body);
 });
 
+test('HTTP authorization enforces credential scopes per endpoint action', async () => {
+  const limited = await issueFor(TENANT_A, 'Scoped Reader', 'scoped-reader', [
+    'wiki.page.list',
+    'wiki.page.read',
+  ]);
+
+  const allowedRead = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(limited.token),
+  });
+  assert.equal(allowedRead.statusCode, 200);
+
+  const deniedWrite = await app.inject({
+    method: 'POST',
+    url: `${API_PREFIX}/wiki/sources`,
+    headers: authHeaders(limited.token, { [IDEMPOTENCY_HEADER]: 'scoped-write-denied' }),
+    payload: { title: 'Denied', content: 'Should not ingest.' },
+  });
+  assert.equal(deniedWrite.statusCode, 403);
+  assertErrorShape(deniedWrite.json(), 'forbidden');
+
+  const deniedOrganization = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/organizations/${TENANT_A}`,
+    headers: authHeaders(limited.token),
+  });
+  assert.equal(deniedOrganization.statusCode, 403);
+  assertErrorShape(deniedOrganization.json(), 'forbidden');
+
+  // Namespace wildcard allows the wiki namespace but not organizations.
+  const wikiWild = await issueFor(TENANT_A, 'Wiki Wildcard', 'wiki-wild', ['wiki.*']);
+  const wildcardPages = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(wikiWild.token),
+  });
+  assert.equal(wildcardPages.statusCode, 200);
+  const wildcardQuery = await app.inject({
+    method: 'POST',
+    url: `${API_PREFIX}/wiki/query`,
+    headers: authHeaders(wikiWild.token, { [IDEMPOTENCY_HEADER]: 'wildcard-query' }),
+    payload: { query: 'auth' },
+  });
+  assert.equal(wildcardQuery.statusCode, 200);
+  const wildcardOrg = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/organizations/${TENANT_A}`,
+    headers: authHeaders(wikiWild.token),
+  });
+  assert.equal(wildcardOrg.statusCode, 403);
+  assertErrorShape(wildcardOrg.json(), 'forbidden');
+
+  // Global wildcard allows every action.
+  const globalWild = await issueFor(TENANT_A, 'Global Wildcard', 'global-wild', ['*']);
+  const globalOrg = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/organizations/${TENANT_A}`,
+    headers: authHeaders(globalWild.token),
+  });
+  assert.equal(globalOrg.statusCode, 200);
+
+  // Legacy/empty scopes fail closed even though authentication succeeds.
+  const legacy = await issueFor(TENANT_A, 'Legacy Credential', 'legacy', ['wiki.page.list']);
+  await worker.query(
+    `UPDATE agent_credential SET scopes = '{}' WHERE id = $1 AND tenant_id = $2;`,
+    [legacy.credentialId, TENANT_A],
+  );
+  const legacyRead = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/wiki/pages`,
+    headers: authHeaders(legacy.token),
+  });
+  assert.equal(legacyRead.statusCode, 403);
+  assertErrorShape(legacyRead.json(), 'forbidden');
+});
+
 test('CLI provisioning: issue prints a usable token once, revoke disables it', async () => {
   const cliEnv = {
     ...env,
@@ -381,6 +498,8 @@ test('CLI provisioning: issue prints a usable token once, revoke disables it', a
       'CLI Agent',
       '--label',
       'cli-smoke',
+      '--scope',
+      'wiki.page.list',
     ],
     { cwd: REPO_ROOT, env: cliEnv },
   );
@@ -388,8 +507,10 @@ test('CLI provisioning: issue prints a usable token once, revoke disables it', a
     credentialId: string;
     agentId: string;
     token: string;
+    scopes: string[];
   };
   assert.match(issued.token, new RegExp(`^wikern_v1_${TENANT_A}_`));
+  assert.deepEqual(issued.scopes, ['wiki.page.list']);
   assert.equal(issued.token.includes('cli-smoke'), false);
 
   const allowed = await app.inject({
@@ -398,6 +519,13 @@ test('CLI provisioning: issue prints a usable token once, revoke disables it', a
     headers: authHeaders(issued.token),
   });
   assert.equal(allowed.statusCode, 200);
+  const deniedScope = await app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}/organizations/${TENANT_A}`,
+    headers: authHeaders(issued.token),
+  });
+  assert.equal(deniedScope.statusCode, 403);
+  assertErrorShape(deniedScope.json(), 'forbidden');
 
   const { stdout: revokedStdout } = await runFile(
     process.execPath,

@@ -16,8 +16,8 @@ Validation must be evidence-based: run the narrowest useful check while iteratin
 
 ## Test inventory
 
-- **Unit (`tests/unit/`):** architecture check rules, canonical/audit hashing, config (`config`, `config-header-tenant`), content-by-reference, route/control enforcement, events, hybrid search, IDs, identity credential token helpers, MCP protocol, observability, rate limits, retention floor, runbooks, secrets, SSRF, synthesis, tenant context, wiki API contract/validation (writes + reads).
-- **Integration (`tests/integration/`):** API contract (including concurrent idempotency), bearer authentication/identity lifecycle/CLI provisioning, audit ledger, health, local environment config, official MCP SDK client compatibility, outbox, rate limit, retention, tenant isolation, usage, wiki loop (DB + stdio MCP), HTTP wiki API loop/idempotency/tenant isolation, read/list parity, page history/traversal, plus framework demo scripts.
+- **Unit (`tests/unit/`):** architecture check rules, canonical/audit hashing, config (`config`, `config-header-tenant`), content-by-reference, route/control enforcement, events, hybrid search, IDs, identity credential token/scope helpers, MCP protocol, observability, rate limits, retention floor, runbooks, secrets, SSRF, synthesis, tenant context, wiki API contract/validation (writes + reads).
+- **Integration (`tests/integration/`):** API contract (including concurrent idempotency), bearer authentication/identity lifecycle/CLI provisioning/scoped authorization, audit ledger, health, local environment config, official MCP SDK client compatibility, outbox, rate limit, retention, tenant isolation, usage, wiki loop (DB + stdio MCP), HTTP wiki API loop/idempotency/tenant isolation, read/list parity, page history/traversal, plus framework demo scripts.
 - **Examples (`examples/`):** real framework clients (`@langchain/mcp-adapters` + LangGraph, `@google/adk` `McpToolset`) drive the same stdio MCP server; scripted/no LLM credentials.
 
 ## Running integration tests against Compose

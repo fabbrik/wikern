@@ -2,9 +2,13 @@
  * Local provisioning CLI for agent bearer credentials (ADR 0002).
  *
  * Usage (worker-role environment required by loadConfig):
- *   pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> [--expires-at <iso>]
- *   pnpm identity:issue -- --tenant <uuid> --agent-id <uuid> --label <label> [--expires-at <iso>]
+ *   pnpm identity:issue -- --tenant <uuid> --agent-name <name> --label <label> --scope <scopes> [--expires-at <iso>]
+ *   pnpm identity:issue -- --tenant <uuid> --agent-id <uuid> --label <label> --scope <scopes> [--expires-at <iso>]
  *   pnpm identity:revoke -- --tenant <uuid> --credential <uuid>
+ *
+ * `--scope` is a comma-separated list of endpoint actions (`wiki.page.read`),
+ * namespace wildcards (`wiki.*`), or `*`. Scopes are required and stored with
+ * the credential's hash.
  *
  * The plaintext token is printed once on stdout by `issue`; only its hash is
  * stored. This CLI uses the RLS-respecting DATABASE_URL inside `withTenant`, so
@@ -59,9 +63,14 @@ async function main(): Promise<void> {
 
   try {
     if (command === 'issue') {
-      rejectUnknown(flags, ['tenant', 'agent-name', 'agent-id', 'label', 'expires-at']);
+      rejectUnknown(flags, ['tenant', 'agent-name', 'agent-id', 'label', 'scope', 'expires-at']);
       const tenantId = required(flags, 'tenant');
       const label = required(flags, 'label');
+      const scopes = required(flags, 'scope')
+        .split(',')
+        .map((scope) => scope.trim())
+        .filter((scope) => scope.length > 0);
+      if (scopes.length === 0) throw new Error('--scope must name at least one action or wildcard');
       const agentName = flags.get('agent-name');
       const agentId = flags.get('agent-id');
       if ((agentName === undefined) === (agentId === undefined)) {
@@ -87,6 +96,7 @@ async function main(): Promise<void> {
         const credential = await issueCredential(uow, {
           agentId: resolvedAgentId,
           label,
+          scopes,
           ...(expiresAt !== undefined ? { expiresAt } : {}),
         });
         return { createdAgent, agentId: resolvedAgentId, credential };
@@ -99,6 +109,7 @@ async function main(): Promise<void> {
           createdAgent: issued.createdAgent,
           credentialId: issued.credential.credential.id,
           label: issued.credential.credential.label,
+          scopes: issued.credential.credential.scopes,
           expiresAt: issued.credential.credential.expiresAt?.toISOString() ?? null,
           // Shown once; never stored in plaintext or logged by the API.
           token: issued.credential.token,

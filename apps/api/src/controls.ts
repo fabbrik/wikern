@@ -54,7 +54,7 @@ export const CONTROL_STATUS: Readonly<Record<ControlName, ControlStatus>> = {
   audit: { enforced: false, owner: 'Story 1.4 follow-up — handlers call audit() by convention only' },
 
   auth: { enforced: true, owner: 'Story 2.3 — ADR 0002 bearer credentials + gated header stand-in' },
-  authorization: { enforced: false, owner: 'Story 3.2 — effective permission set (AD-4)' },
+  authorization: { enforced: true, owner: 'Story 3.2 — ADR 0002 Stage 2 credential scope check in contract preHandler' },
   rateLimit: { enforced: true, owner: 'Story 1.7 — fixed-window limiter, Valkey-backed' },
 };
 

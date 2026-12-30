@@ -14,6 +14,8 @@ export const CREDENTIAL_TOKEN_PREFIX = 'wikern_v1_';
 const CREDENTIAL_TOKEN_VERSION = 'v1';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
+const SCOPE_RE = /^(?:\*|[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*(?:\.\*)?)$/;
+const MAX_SCOPES = 100;
 const MAX_LABEL_LENGTH = 200;
 const MAX_AGENT_NAME_LENGTH = 200;
 
@@ -69,6 +71,7 @@ export interface AgentCredential {
   readonly tenantId: string;
   readonly agentId: string;
   readonly label: string;
+  readonly scopes: readonly string[];
   readonly expiresAt: Date | null;
   readonly revokedAt: Date | null;
   readonly createdAt: Date;
@@ -84,6 +87,7 @@ export interface AuthenticatedAgent {
   readonly tenantId: string;
   readonly agentId: string;
   readonly credentialId: string;
+  readonly scopes: readonly string[];
 }
 
 export interface CredentialTokenParts {
@@ -94,6 +98,7 @@ export interface CredentialTokenParts {
 export interface IssueCredentialInput {
   readonly agentId: string;
   readonly label: string;
+  readonly scopes: readonly string[];
   readonly expiresAt?: Date;
 }
 
@@ -109,6 +114,38 @@ function assertNonEmptyText(value: unknown, field: string, maxLength: number): s
     throw new InvalidIdentityInputError(`${field} exceeds ${maxLength} characters`);
   }
   return value;
+}
+
+/**
+ * True when any granted scope permits the requested endpoint action.
+ * Supports exact actions, global `*`, and namespace wildcards like `wiki.*`.
+ */
+export function allowsAction(scopes: readonly string[], action: string): boolean {
+  return scopes.some(
+    (scope) =>
+      scope === '*' ||
+      scope === action ||
+      (scope.endsWith('.*') && action.startsWith(scope.slice(0, -1))),
+  );
+}
+
+function normalizeScopes(scopes: readonly string[]): string[] {
+  if (!Array.isArray(scopes) || scopes.length === 0) {
+    throw new InvalidIdentityInputError('scopes must be a non-empty array');
+  }
+  if (scopes.length > MAX_SCOPES) {
+    throw new InvalidIdentityInputError(`scopes exceeds ${MAX_SCOPES} entries`);
+  }
+  const normalized: string[] = [];
+  for (const scope of scopes) {
+    if (typeof scope !== 'string' || !SCOPE_RE.test(scope)) {
+      throw new InvalidIdentityInputError(
+        'each scope must be "*" or dot-separated lowercase tokens with an optional trailing ".*"',
+      );
+    }
+    if (!normalized.includes(scope)) normalized.push(scope);
+  }
+  return normalized;
 }
 
 /** Hash the secret half of a credential token. Public only so tests can verify storage. */
@@ -149,6 +186,7 @@ interface CredentialRow {
   tenant_id: string;
   agent_id: string;
   label: string;
+  scopes: string[];
   expires_at: Date | null;
   revoked_at: Date | null;
   created_at: Date;
@@ -169,6 +207,7 @@ function toCredential(row: CredentialRow): AgentCredential {
     tenantId: row.tenant_id,
     agentId: row.agent_id,
     label: row.label,
+    scopes: row.scopes,
     expiresAt: row.expires_at,
     revokedAt: row.revoked_at,
     createdAt: row.created_at,
@@ -212,9 +251,9 @@ export async function createAgent(
 }
 
 const INSERT_CREDENTIAL_SQL = `
-  INSERT INTO agent_credential (id, tenant_id, agent_id, label, token_hash, expires_at)
-  VALUES ($1, $2, $3, $4, $5, $6)
-  RETURNING id, tenant_id, agent_id, label, expires_at, revoked_at, created_at;
+  INSERT INTO agent_credential (id, tenant_id, agent_id, label, token_hash, scopes, expires_at)
+  VALUES ($1, $2, $3, $4, $5, $6, $7)
+  RETURNING id, tenant_id, agent_id, label, scopes, expires_at, revoked_at, created_at;
 `;
 
 /**
@@ -226,6 +265,7 @@ export async function issueCredential(
   input: IssueCredentialInput,
 ): Promise<IssuedCredential> {
   const label = assertNonEmptyText(input.label, 'label', MAX_LABEL_LENGTH);
+  const scopes = normalizeScopes(input.scopes);
   if (typeof input.agentId !== 'string' || !UUID_RE.test(input.agentId)) {
     throw new InvalidIdentityInputError('agentId must be a well-formed UUID');
   }
@@ -251,6 +291,7 @@ export async function issueCredential(
     input.agentId,
     label,
     tokenHash,
+    scopes,
     input.expiresAt ?? null,
   ])) as { rows: CredentialRow[] };
   const row = result.rows[0];
@@ -263,20 +304,20 @@ export async function issueCredential(
     resourceType: 'agent_credential',
     resourceId: id,
     afterHash: tokenHash,
-    changedFields: ['agent_id', 'label', 'token_hash', 'expires_at'],
+    changedFields: ['agent_id', 'label', 'token_hash', 'scopes', 'expires_at'],
   });
 
   return { credential: toCredential(row), token };
 }
 
 const AUTHENTICATE_SQL = `
-  SELECT id, tenant_id, agent_id, expires_at, revoked_at
+  SELECT id, tenant_id, agent_id, scopes, expires_at, revoked_at
   FROM agent_credential
   WHERE tenant_id = $1 AND token_hash = $2;
 `;
 
 const REVOKE_SELECT_SQL = `
-  SELECT id, tenant_id, agent_id, label, token_hash, expires_at, revoked_at, created_at
+  SELECT id, tenant_id, agent_id, label, token_hash, scopes, expires_at, revoked_at, created_at
   FROM agent_credential
   WHERE id = $1
   FOR UPDATE;
@@ -286,7 +327,7 @@ const REVOKE_UPDATE_SQL = `
   UPDATE agent_credential
   SET revoked_at = $2
   WHERE id = $1
-  RETURNING id, tenant_id, agent_id, label, expires_at, revoked_at, created_at;
+  RETURNING id, tenant_id, agent_id, label, scopes, expires_at, revoked_at, created_at;
 `;
 
 /**
@@ -310,6 +351,7 @@ export async function authenticateCredential(
       id: string;
       tenant_id: string;
       agent_id: string;
+      scopes: string[];
       expires_at: Date | null;
       revoked_at: Date | null;
     }>;
@@ -327,6 +369,7 @@ export async function authenticateCredential(
     tenantId: row.tenant_id,
     agentId: row.agent_id,
     credentialId: row.id,
+    scopes: row.scopes,
   };
 }
 

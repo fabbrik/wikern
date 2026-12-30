@@ -12,7 +12,7 @@ import type pg from 'pg';
 import { withTenant, audit } from '@wikern/shared';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
-import { resolvePrincipal } from '../auth.ts';
+import { attachAuthPool, requirePrincipal } from '../auth.ts';
 import { runIdempotent, readKey } from '../idempotency.ts';
 
 const OrganizationSchema = Type.Object({
@@ -28,8 +28,8 @@ export const getOrganization = defineEndpoint({
   auth: 'session',
   authorization: { action: 'organization.read', resourceType: 'organization' },
   params: Type.Object({ id: Type.String({ format: 'uuid' }) }),
-  response: { 200: OrganizationSchema, 404: ErrorSchema },
-  errors: ['not_found', 'unauthenticated'],
+  response: { 200: OrganizationSchema, 403: ErrorSchema, 404: ErrorSchema },
+  errors: ['forbidden', 'not_found', 'unauthenticated'],
   idempotency: 'natural',
   rateLimit: { bucket: 'read', cost: 1 },
   auditBehavior: 'none',
@@ -42,8 +42,8 @@ export const createOrganization = defineEndpoint({
   auth: 'session',
   authorization: { action: 'organization.create', resourceType: 'organization' },
   body: Type.Object({ name: Type.String({ minLength: 1, maxLength: 200 }) }),
-  response: { 201: OrganizationSchema, 400: ErrorSchema, 409: ErrorSchema },
-  errors: ['invalid_request', 'unauthenticated', 'idempotency_key_required', 'idempotency_key_reuse'],
+  response: { 201: OrganizationSchema, 400: ErrorSchema, 403: ErrorSchema, 409: ErrorSchema },
+  errors: ['invalid_request', 'forbidden', 'unauthenticated', 'idempotency_key_required', 'idempotency_key_reuse'],
   idempotency: 'key-required',
   rateLimit: { bucket: 'write', cost: 5 },
   auditBehavior: { action: 'organization.created', resourceType: 'organization' },
@@ -56,10 +56,11 @@ interface OrgRow {
 }
 
 export function registerOrganizationRoutes(app: FastifyInstance, pool: pg.Pool): void {
+  attachAuthPool(app, pool);
+
   registerEndpoint(app, API_PREFIX, getOrganization,
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const principal = await resolvePrincipal(pool, request, reply);
-      if (principal === undefined) return reply;
+      const principal = requirePrincipal(request);
 
       const { id } = request.params as { id: string };
 
@@ -82,8 +83,7 @@ export function registerOrganizationRoutes(app: FastifyInstance, pool: pg.Pool):
 
   registerEndpoint(app, API_PREFIX, createOrganization,
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const principal = await resolvePrincipal(pool, request, reply);
-      if (principal === undefined) return reply;
+      const principal = requirePrincipal(request);
 
       const tenantId = principal.tenantId;
 

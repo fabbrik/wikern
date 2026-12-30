@@ -17,6 +17,7 @@ export {
   parseCredentialToken,
   formatCredentialToken,
   hashCredentialSecret,
+  allowsAction,
   InvalidCredentialError,
   InvalidIdentityInputError,
   AgentNotFoundError,

@@ -34,7 +34,7 @@ HTTP client
         saveDiscovery     -> @wikern/knowledge versioned page
 ```
 
-- **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and still requires tenant until MCP credential auth lands. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`. `apps/api` uses role `api` config; non-public routes call `resolvePrincipal` (bearer token parsed for tenant id → `withTenant` → hashed lookup; or `ALLOW_HEADER_TENANT` dev fallback). `pnpm identity:issue`/`identity:revoke` run in `apps/worker/src/identity-cli.ts` using worker-role environment but connect with the RLS-respecting `DATABASE_URL` inside `withTenant`.
+- **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and still requires tenant until MCP credential auth lands. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`. `apps/api` uses role `api` config; `registerEndpoint` preHandler calls `authorizeContractRequest` on every non-public route (bearer token parsed for tenant id → `withTenant` → hashed lookup → credential scope check against the contract action; or `ALLOW_HEADER_TENANT` dev fallback), stores `request.wikernPrincipal`, and handlers read it via `requirePrincipal`. `pnpm identity:issue`/`identity:revoke` run in `apps/worker/src/identity-cli.ts` using worker-role environment but connect with the RLS-respecting `DATABASE_URL` inside `withTenant`.
 - **Transactions:** wiki operations take a `UnitOfWork`; surfaces must not open separate transactions per step and call it the same loop.
 - **Citations/receipts:** query hits name page `versionId`s; receipts record ordered hits and mode (`lexical` until an embedder is provided) so a cited answer can be replayed.
 
@@ -47,7 +47,7 @@ HTTP client
 
 ## Security boundaries
 
-- HTTP agent authentication is enforced on non-public routes with tenant-bound hashed bearer credentials; authorization/scopes are not yet enforced (any valid credential acts within its tenant). The header fallback is dev/test only (`ALLOW_HEADER_TENANT`, refused in production). MCP still uses a CLI tenant argument. Do not expose either surface publicly until authorization/MCP auth exist.
+- HTTP agent authentication and endpoint authorization are enforced on non-public routes with tenant-bound hashed bearer credentials and per-action credential scopes (exact, `prefix.*`, or `*`; empty/legacy scopes fail closed). The header fallback is dev/test only (`ALLOW_HEADER_TENANT`, refused in production) and bypasses scope checks locally; user/role/per-resource ACL models remain future work. MCP still uses a CLI tenant argument. Do not expose the preview publicly until full identity/MCP auth exist.
 - Never log credentials/PII; structured JSON logs with redaction; correlation/trace headers exist.
 - Do not weaken RLS, append-only triggers, idempotency, rate limits, or SSRF/secrets helpers to make a change pass.
 - Development Compose credentials are public development-only values; never expose the stack to the internet.

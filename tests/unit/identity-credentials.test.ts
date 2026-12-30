@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CREDENTIAL_TOKEN_PREFIX,
+  allowsAction,
   formatCredentialToken,
   hashCredentialSecret,
   parseCredentialToken,
@@ -41,4 +42,17 @@ test('credential secret hashing is deterministic SHA-256 hex', () => {
   assert.match(first, /^[0-9a-f]{64}$/);
   assert.equal(hashCredentialSecret(SECRET), first);
   assert.notEqual(hashCredentialSecret(`${SECRET.slice(0, -1)}B`), first);
+});
+
+test('credential scopes match exact actions and namespace/global wildcards', () => {
+  assert.equal(allowsAction(['wiki.page.read'], 'wiki.page.read'), true);
+  assert.equal(allowsAction(['wiki.page.read'], 'wiki.page.list'), false);
+  assert.equal(allowsAction(['wiki.page.*'], 'wiki.page.read'), true);
+  assert.equal(allowsAction(['wiki.page.*'], 'wiki.page.history'), true);
+  assert.equal(allowsAction(['wiki.page.*'], 'wiki.source.ingest'), false);
+  assert.equal(allowsAction(['wiki.*'], 'wiki.source.ingest'), true);
+  assert.equal(allowsAction(['wiki.*'], 'organization.read'), false);
+  assert.equal(allowsAction(['*'], 'organization.read'), true);
+  assert.equal(allowsAction([], 'wiki.page.read'), false);
+  assert.equal(allowsAction(['organization.*'], 'organization.create'), true);
 });
