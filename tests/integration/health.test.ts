@@ -12,7 +12,7 @@ import { registerOrganizationRoutes } from '../../apps/api/src/routes/organizati
 import { checkLiveness, checkReadiness, pendingMigrations, expectedMigrations } from '../../apps/api/src/health.ts';
 import { loadConfig, TRACEPARENT_HEADER, CORRELATION_HEADER, newTraceId, newSpanId } from '../../packages/shared/src/index.ts';
 
-const APP_URL = 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi';
+const APP_URL = 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern';
 
 const env = {
   NODE_ENV: 'test',
@@ -20,9 +20,9 @@ const env = {
   DATABASE_URL: APP_URL,
   VALKEY_URL: 'redis://valkey:6379',
   OBJECT_STORAGE_ENDPOINT: 'http://minio:9000',
-  OBJECT_STORAGE_BUCKET: 'waiqi-attachments',
-  OBJECT_STORAGE_ACCESS_KEY_ID: 'waiqi_dev',
-  OBJECT_STORAGE_SECRET_ACCESS_KEY: 'waiqi_dev_only',
+  OBJECT_STORAGE_BUCKET: 'wikern-attachments',
+  OBJECT_STORAGE_ACCESS_KEY_ID: 'wikern_dev',
+  OBJECT_STORAGE_SECRET_ACCESS_KEY: 'wikern_dev_only',
   PORT: '3001',
   ALLOW_HEADER_TENANT: 'true',
 };
@@ -170,15 +170,15 @@ test('AC2: metrics are emitted in Prometheus exposition format', async () => {
 
   assert.equal(response.statusCode, 200);
   assert.match(response.headers['content-type'] as string, /text\/plain/);
-  assert.match(response.body, /waiqi_http_requests_total/);
-  assert.match(response.body, /waiqi_http_request_duration_seconds_bucket/);
+  assert.match(response.body, /wikern_http_requests_total/);
+  assert.match(response.body, /wikern_http_request_duration_seconds_bucket/);
 });
 
 test('AC2: metrics label routes by TEMPLATE, never by resolved path', async () => {
   // A resolved path makes every identifier its own time series — unbounded
   // cardinality, and identifiers published to whatever scrapes this endpoint.
   const id = '018f3a1c-0000-7000-8000-00000000cc01';
-  await app.inject({ method: 'GET', url: `${API_PREFIX}/organizations/${id}`, headers: { 'x-waiqi-tenant-id': id } });
+  await app.inject({ method: 'GET', url: `${API_PREFIX}/organizations/${id}`, headers: { 'x-wikern-tenant-id': id } });
 
   const response = await app.inject({ method: 'GET', url: `${API_PREFIX}/metrics` });
   assert.ok(!response.body.includes(id), 'a resolved identifier must never appear as a label');
@@ -190,12 +190,12 @@ test('AC2: the recorded duration INCLUDES the FR-212 timing floor', async () => 
   // unpadded latency, which would quietly contradict the guarantee the floor
   // exists to provide — and would make the padding look like free latency.
   const id = '018f3a1c-0000-7000-8000-00000000cc02';
-  await app.inject({ method: 'GET', url: `${API_PREFIX}/organizations/${id}`, headers: { 'x-waiqi-tenant-id': id } });
+  await app.inject({ method: 'GET', url: `${API_PREFIX}/organizations/${id}`, headers: { 'x-wikern-tenant-id': id } });
 
   const response = await app.inject({ method: 'GET', url: `${API_PREFIX}/metrics` });
   const line = response.body
     .split('\n')
-    .find((l) => l.startsWith('waiqi_http_request_duration_seconds_sum{route="/api/v1/organizations/:id"'));
+    .find((l) => l.startsWith('wikern_http_request_duration_seconds_sum{route="/api/v1/organizations/:id"'));
   assert.ok(line, 'the route must have a duration series');
 
   const total = Number(line.split(' ').pop());
@@ -204,7 +204,7 @@ test('AC2: the recorded duration INCLUDES the FR-212 timing floor', async () => 
 
 test('the status label is a CLASS, so 403 and 404 stay indistinguishable', async () => {
   const id = '018f3a1c-0000-7000-8000-00000000cc03';
-  await app.inject({ method: 'GET', url: `${API_PREFIX}/organizations/${id}`, headers: { 'x-waiqi-tenant-id': id } });
+  await app.inject({ method: 'GET', url: `${API_PREFIX}/organizations/${id}`, headers: { 'x-wikern-tenant-id': id } });
   const response = await app.inject({ method: 'GET', url: `${API_PREFIX}/metrics` });
   assert.match(response.body, /status="4xx"/);
   assert.ok(!response.body.includes('status="404"'), 'FR-212 must not be reopened through the metrics endpoint');

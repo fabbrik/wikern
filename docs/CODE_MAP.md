@@ -17,18 +17,18 @@ All packages export only `src/index.ts`; implementation is under `src/internal/`
 
 | Package | Responsibility | Public interface highlights | Allowed domain deps | Notes / tests |
 |---|---|---|---|---|
-| `@waiqi/shared` | Cross-cutting config, errors, UUIDs, events/outbox, metrics, trace, SSRF/secrets helpers; no domain package deps | `loadConfig`, `withTenant` (via shared tenant module), `assertCannotBypassRls`, `newId`, `audit` | none | Only place `process.env` may be read (`src/config.ts`); unit `tenant.test.ts`, `config*.test.ts`, `events.test.ts`, `ssrf.test.ts`, `secrets.test.ts`, `observability.test.ts` |
-| `@waiqi/audit` | Sole writer of audit events/chain/outbox/retention; leaf package | `dispatchOnce`, `chainOnce`, `verifyChain`, canonicalization/hash helpers, retention helpers | none (`shared` only) | `tests/integration/audit-ledger.test.ts`, `outbox.test.ts`, `retention.test.ts`; unit `canonical.test.ts`, `retention-floor.test.ts` |
-| `@waiqi/billing` | Usage metering/storage measurement; leaf package | `measureStorage`, `recordUsage`, `usageForPeriod`, `meterStorageOnce` | none (`shared` only) | `tests/integration/usage.test.ts` |
-| `@waiqi/knowledge` | Sole writer of page/version/current/link; immutable page versions | `createPage`, `editPage`, `readPage`, `readVersion`, `pageHistory`, `listPages`, link/backlink APIs via internal modules | `audit` | Migrations `0010_pages.sql`; page/version tests in `wiki-loop` integration + unit; links in `src/internal/links.ts` |
-| `@waiqi/retrieval` | Search/index/embeddings + retrieval receipts; never imports knowledge | `search`, `embedPending`, `Embedder`, `recordReceipt`, `readReceipt` | `audit` | Migrations `0011_search.sql`, `0012_sources_and_receipts.sql`; unit `hybrid-search.test.ts`; integration `wiki-loop` |
-| `@waiqi/agent-platform` | Synthesis seam + agent policy entities; provider independent | `WikiSynthesizer`, `extractiveSynthesizer`, `slugify`, `extractWikiLinks` | `identity` | Deterministic default offline; unit `synthesis.test.ts` |
-| `@waiqi/ingestion` | Sole writer of `source`/`source_page`; immutable raw sources + provenance | `ingestSource`, `readSource`, `listSources`, `linkSourceToVersion`, `sourceAppliedToPage`, `sourcesForPage` | `knowledge` | Migration `0012`; integration `wiki-loop.test.ts` |
-| `@waiqi/wiki` | Framework-neutral orchestrator (owns no tables): ingest → update → query → save | `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, `saveDiscovery`, `DEFAULT_AGENT_ID` | `agent-platform`, `ingestion`, `knowledge`, `retrieval` | Unit `synthesis.test.ts` + integration `wiki-loop.test.ts`; single UnitOfWork per loop operation |
-| `@waiqi/governance` | Sole writer for review/approval/conflict/freshness/attestation entities | `MODULE_NAME` placeholder today | `knowledge`, `audit` | Placeholder boundary; behavior planned |
-| `@waiqi/identity` | Sole writer for users/agents/credentials/roles/orgs/permissions | `MODULE_NAME` placeholder today | `audit` | Placeholder boundary; behavior planned |
-| `@waiqi/index` | Sole writer for chunk/embedding/search-index records | `MODULE_NAME` placeholder today | `audit` | Placeholder boundary; behavior planned |
-| `@waiqi/notification` | Sole writer for notifications | `MODULE_NAME` placeholder today | `identity` | Placeholder boundary; behavior planned |
+| `@wikern/shared` | Cross-cutting config, errors, UUIDs, events/outbox, metrics, trace, SSRF/secrets helpers; no domain package deps | `loadConfig`, `withTenant` (via shared tenant module), `assertCannotBypassRls`, `newId`, `audit` | none | Only place `process.env` may be read (`src/config.ts`); unit `tenant.test.ts`, `config*.test.ts`, `events.test.ts`, `ssrf.test.ts`, `secrets.test.ts`, `observability.test.ts` |
+| `@wikern/audit` | Sole writer of audit events/chain/outbox/retention; leaf package | `dispatchOnce`, `chainOnce`, `verifyChain`, canonicalization/hash helpers, retention helpers | none (`shared` only) | `tests/integration/audit-ledger.test.ts`, `outbox.test.ts`, `retention.test.ts`; unit `canonical.test.ts`, `retention-floor.test.ts` |
+| `@wikern/billing` | Usage metering/storage measurement; leaf package | `measureStorage`, `recordUsage`, `usageForPeriod`, `meterStorageOnce` | none (`shared` only) | `tests/integration/usage.test.ts` |
+| `@wikern/knowledge` | Sole writer of page/version/current/link; immutable page versions | `createPage`, `editPage`, `readPage`, `readVersion`, `pageHistory`, `listPages`, link/backlink APIs via internal modules | `audit` | Migrations `0010_pages.sql`; page/version tests in `wiki-loop` integration + unit; links in `src/internal/links.ts` |
+| `@wikern/retrieval` | Search/index/embeddings + retrieval receipts; never imports knowledge | `search`, `embedPending`, `Embedder`, `recordReceipt`, `readReceipt` | `audit` | Migrations `0011_search.sql`, `0012_sources_and_receipts.sql`; unit `hybrid-search.test.ts`; integration `wiki-loop` |
+| `@wikern/agent-platform` | Synthesis seam + agent policy entities; provider independent | `WikiSynthesizer`, `extractiveSynthesizer`, `slugify`, `extractWikiLinks` | `identity` | Deterministic default offline; unit `synthesis.test.ts` |
+| `@wikern/ingestion` | Sole writer of `source`/`source_page`; immutable raw sources + provenance | `ingestSource`, `readSource`, `listSources`, `linkSourceToVersion`, `sourceAppliedToPage`, `sourcesForPage` | `knowledge` | Migration `0012`; integration `wiki-loop.test.ts` |
+| `@wikern/wiki` | Framework-neutral orchestrator (owns no tables): ingest → update → query → save | `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, `saveDiscovery`, `DEFAULT_AGENT_ID` | `agent-platform`, `ingestion`, `knowledge`, `retrieval` | Unit `synthesis.test.ts` + integration `wiki-loop.test.ts`; single UnitOfWork per loop operation |
+| `@wikern/governance` | Sole writer for review/approval/conflict/freshness/attestation entities | `MODULE_NAME` placeholder today | `knowledge`, `audit` | Placeholder boundary; behavior planned |
+| `@wikern/identity` | Sole writer for users/agents/credentials/roles/orgs/permissions | `MODULE_NAME` placeholder today | `audit` | Placeholder boundary; behavior planned |
+| `@wikern/index` | Sole writer for chunk/embedding/search-index records | `MODULE_NAME` placeholder today | `audit` | Placeholder boundary; behavior planned |
+| `@wikern/notification` | Sole writer for notifications | `MODULE_NAME` placeholder today | `identity` | Placeholder boundary; behavior planned |
 
 ## Examples (`examples/`)
 
@@ -39,7 +39,7 @@ All packages export only `src/index.ts`; implementation is under `src/internal/`
 | `examples/adk-agent.ts` | Google ADK `McpToolset` query/citation/save/receipt step (deterministic, no LLM) |
 | `examples/shared.ts`, `seed-tenant.ts`, `with-env.sh` | Demo config plumbing, tenant seed helper, environment launcher (unsets `WORKER_DATABASE_URL`) |
 
-Examples are demonstrations, not shipped framework adapters. Run: `pnpm --filter @waiqi/examples demo`.
+Examples are demonstrations, not shipped framework adapters. Run: `pnpm --filter @wikern/examples demo`.
 
 ## Data, infrastructure, tests, docs
 

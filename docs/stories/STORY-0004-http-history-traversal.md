@@ -7,7 +7,7 @@
 
 ## Objective
 
-Complete HTTP read parity with the remaining `@waiqi/knowledge` read helpers by exposing append-only page history and bounded graph traversal through the existing endpoint contract.
+Complete HTTP read parity with the remaining `@wikern/knowledge` read helpers by exposing append-only page history and bounded graph traversal through the existing endpoint contract.
 
 ## Business context
 
@@ -25,7 +25,7 @@ STORY-0001/0002 exposed the wiki loop and current-page/version/source/receipt re
 
 ## Scope
 
-- Add two GET contracts/endpoints in `apps/api/src/routes/wiki.ts` using `pageHistory` and `traverse` from `@waiqi/knowledge`.
+- Add two GET contracts/endpoints in `apps/api/src/routes/wiki.ts` using `pageHistory` and `traverse` from `@wikern/knowledge`.
 - Extend unit/integration tests and documentation.
 
 ## Out of scope

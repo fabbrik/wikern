@@ -17,9 +17,9 @@ import {
   retentionOrphans,
 } from '../../packages/audit/src/index.ts';
 
-const APP_URL = 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi';
-const WORKER_URL = 'postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi';
-const OWNER_URL = 'postgres://waiqi_owner:waiqi_dev_only@postgres:5432/waiqi';
+const APP_URL = 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern';
+const WORKER_URL = 'postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern';
+const OWNER_URL = 'postgres://wikern_owner:wikern_dev_only@postgres:5432/wikern';
 
 const TENANT = '018f3a1c-0000-7000-8000-00000000aa01';
 

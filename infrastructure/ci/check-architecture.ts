@@ -173,10 +173,10 @@ const ENV_RULE_EXEMPT: readonly string[] = [
   'infrastructure/ci/check-architecture.ts', // contains the detection pattern
   'tests/unit/architecture-check.test.ts', // plants the pattern as test fixtures
 ];
-// Matches value imports of a @waiqi module. `import type` / `export type` are
+// Matches value imports of a @wikern module. `import type` / `export type` are
 // deliberately excluded: AD-10 governs WRITE-dependencies, and a type-only
 // import erases at compile time, creating no runtime edge.
-const IMPORT_RE = /(?<!\btype\s)(?:from|import)\s*\(?\s*['"]@waiqi\/([a-z-]+)['"]/g;
+const IMPORT_RE = /(?<!\btype\s)(?:from|import)\s*\(?\s*['"]@wikern\/([a-z-]+)['"]/g;
 const TYPE_ONLY_RE = /^\s*(?:import|export)\s+type\b/;
 
 /**
@@ -228,7 +228,7 @@ async function checkMigrations(problems: Problem[]): Promise<number> {
           rule: 'AD-5',
           detail:
             `migrations/${file}: table "${table}" never gets FORCE ROW LEVEL SECURITY — ` +
-            `without it the table owner (waiqi_worker, which creates every table) bypasses the policy`,
+            `without it the table owner (wikern_worker, which creates every table) bypasses the policy`,
         });
       }
       if (!has(new RegExp(`CREATE\\s+POLICY\\s+\\w+\\s+ON\\s+${qualified}\\b`, 'i'))) {
@@ -362,7 +362,7 @@ async function main(): Promise<void> {
           if (allowed !== undefined && !allowed.includes(target)) {
             problems.push({
               rule: 'AD-10',
-              detail: `${rel} imports @waiqi/${target} — "${module}" → "${target}" is not an allowed write-dependency edge`,
+              detail: `${rel} imports @wikern/${target} — "${module}" → "${target}" is not an allowed write-dependency edge`,
             });
           }
         }

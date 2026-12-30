@@ -221,17 +221,17 @@ export const registry = new Registry();
 // scrapes this endpoint.
 
 export const httpRequests = registry.counter(
-  'waiqi_http_requests_total',
+  'wikern_http_requests_total',
   'HTTP requests by method, route template and status class.',
 );
 
 export const httpDuration = registry.histogram(
-  'waiqi_http_request_duration_seconds',
+  'wikern_http_request_duration_seconds',
   'HTTP request duration. Buckets bracket the NFR-1/2/3 latency targets.',
 );
 
 export const dependencyFailures = registry.counter(
-  'waiqi_dependency_failures_total',
+  'wikern_dependency_failures_total',
   'Failed calls to a dependency, by name — the numerator for NFR-10 availability.',
 );
 

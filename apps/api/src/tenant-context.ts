@@ -23,7 +23,7 @@
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-export const TENANT_HEADER = 'x-waiqi-tenant-id';
+export const TENANT_HEADER = 'x-wikern-tenant-id';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -32,7 +32,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
  * response — callers must `return reply` immediately when this is `undefined`.
  */
 export function resolveTenant(request: FastifyRequest, reply: FastifyReply): string | undefined {
-  if (request.server.waiqi.allowHeaderTenant !== true) {
+  if (request.server.wikern.allowHeaderTenant !== true) {
     void reply.code(401).send({
       code: 'unauthenticated',
       correlationId: request.correlationId,

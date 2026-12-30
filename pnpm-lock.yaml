@@ -36,10 +36,10 @@ importers:
       '@types/pg':
         specifier: ^8.15.5
         version: 8.20.3
-      '@waiqi/retrieval':
+      '@wikern/retrieval':
         specifier: workspace:*
         version: link:packages/retrieval
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:packages/shared
       iovalkey:
@@ -60,28 +60,28 @@ importers:
       '@sinclair/typebox':
         specifier: 0.34.52
         version: 0.34.52
-      '@waiqi/agent-platform':
+      '@wikern/agent-platform':
         specifier: workspace:*
         version: link:../../packages/agent-platform
-      '@waiqi/billing':
+      '@wikern/billing':
         specifier: workspace:*
         version: link:../../packages/billing
-      '@waiqi/governance':
+      '@wikern/governance':
         specifier: workspace:*
         version: link:../../packages/governance
-      '@waiqi/ingestion':
+      '@wikern/ingestion':
         specifier: workspace:*
         version: link:../../packages/ingestion
-      '@waiqi/knowledge':
+      '@wikern/knowledge':
         specifier: workspace:*
         version: link:../../packages/knowledge
-      '@waiqi/retrieval':
+      '@wikern/retrieval':
         specifier: workspace:*
         version: link:../../packages/retrieval
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@waiqi/wiki':
+      '@wikern/wiki':
         specifier: workspace:*
         version: link:../../packages/wiki
       fastify:
@@ -96,19 +96,19 @@ importers:
 
   apps/mcp:
     dependencies:
-      '@waiqi/ingestion':
+      '@wikern/ingestion':
         specifier: workspace:*
         version: link:../../packages/ingestion
-      '@waiqi/knowledge':
+      '@wikern/knowledge':
         specifier: workspace:*
         version: link:../../packages/knowledge
-      '@waiqi/retrieval':
+      '@wikern/retrieval':
         specifier: workspace:*
         version: link:../../packages/retrieval
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@waiqi/wiki':
+      '@wikern/wiki':
         specifier: workspace:*
         version: link:../../packages/wiki
       pg:
@@ -117,7 +117,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       pg:
@@ -126,22 +126,22 @@ importers:
 
   apps/worker:
     dependencies:
-      '@waiqi/audit':
+      '@wikern/audit':
         specifier: workspace:*
         version: link:../../packages/audit
-      '@waiqi/billing':
+      '@wikern/billing':
         specifier: workspace:*
         version: link:../../packages/billing
-      '@waiqi/index':
+      '@wikern/index':
         specifier: workspace:*
         version: link:../../packages/index
-      '@waiqi/ingestion':
+      '@wikern/ingestion':
         specifier: workspace:*
         version: link:../../packages/ingestion
-      '@waiqi/notification':
+      '@wikern/notification':
         specifier: workspace:*
         version: link:../../packages/notification
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       pg:
@@ -165,7 +165,7 @@ importers:
       '@langchain/mcp-adapters':
         specifier: 2.0.3
         version: 2.0.3(@langchain/core@1.5.7(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.2.0)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(ws@8.23.4))(@langchain/langgraph@1.8.2(@langchain/core@1.5.7(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.2.0)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(ws@8.23.4))(zod@4.6.7))
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../packages/shared
       pg:
@@ -178,88 +178,88 @@ importers:
 
   packages/agent-platform:
     dependencies:
-      '@waiqi/identity':
+      '@wikern/identity':
         specifier: workspace:*
         version: link:../identity
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/audit:
     dependencies:
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/billing:
     dependencies:
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/governance:
     dependencies:
-      '@waiqi/audit':
+      '@wikern/audit':
         specifier: workspace:*
         version: link:../audit
-      '@waiqi/knowledge':
+      '@wikern/knowledge':
         specifier: workspace:*
         version: link:../knowledge
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/identity:
     dependencies:
-      '@waiqi/audit':
+      '@wikern/audit':
         specifier: workspace:*
         version: link:../audit
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/index:
     dependencies:
-      '@waiqi/audit':
+      '@wikern/audit':
         specifier: workspace:*
         version: link:../audit
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/ingestion:
     dependencies:
-      '@waiqi/knowledge':
+      '@wikern/knowledge':
         specifier: workspace:*
         version: link:../knowledge
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/knowledge:
     dependencies:
-      '@waiqi/audit':
+      '@wikern/audit':
         specifier: workspace:*
         version: link:../audit
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/notification:
     dependencies:
-      '@waiqi/identity':
+      '@wikern/identity':
         specifier: workspace:*
         version: link:../identity
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/retrieval:
     dependencies:
-      '@waiqi/audit':
+      '@wikern/audit':
         specifier: workspace:*
         version: link:../audit
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 
@@ -267,19 +267,19 @@ importers:
 
   packages/wiki:
     dependencies:
-      '@waiqi/agent-platform':
+      '@wikern/agent-platform':
         specifier: workspace:*
         version: link:../agent-platform
-      '@waiqi/ingestion':
+      '@wikern/ingestion':
         specifier: workspace:*
         version: link:../ingestion
-      '@waiqi/knowledge':
+      '@wikern/knowledge':
         specifier: workspace:*
         version: link:../knowledge
-      '@waiqi/retrieval':
+      '@wikern/retrieval':
         specifier: workspace:*
         version: link:../retrieval
-      '@waiqi/shared':
+      '@wikern/shared':
         specifier: workspace:*
         version: link:../shared
 

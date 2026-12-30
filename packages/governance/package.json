@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/governance",
+  "name": "@wikern/governance",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@waiqi/knowledge": "workspace:*", "@waiqi/audit": "workspace:*", "@waiqi/shared": "workspace:*"
+    "@wikern/knowledge": "workspace:*", "@wikern/audit": "workspace:*", "@wikern/shared": "workspace:*"
   }
 }

@@ -54,7 +54,7 @@ test('passes on the clean tree', async () => {
 
 test('AD-10: rejects a write-dependency edge that is not allowed', async () => {
   // audit is the only leaf — it may import no domain package.
-  await plant('packages/audit/src/violation.ts', "import { MODULE_NAME } from '@waiqi/knowledge';\nexport const x = MODULE_NAME;\n");
+  await plant('packages/audit/src/violation.ts', "import { MODULE_NAME } from '@wikern/knowledge';\nexport const x = MODULE_NAME;\n");
   const { code, out } = await runCheck();
   assert.equal(code, 1);
   assert.match(out, /AD-10/);
@@ -62,7 +62,7 @@ test('AD-10: rejects a write-dependency edge that is not allowed', async () => {
 });
 
 test('AD-10: rejects a back-edge from a downstream module', async () => {
-  await plant('packages/knowledge/src/violation.ts', "import { MODULE_NAME } from '@waiqi/governance';\nexport const x = MODULE_NAME;\n");
+  await plant('packages/knowledge/src/violation.ts', "import { MODULE_NAME } from '@wikern/governance';\nexport const x = MODULE_NAME;\n");
   const { code, out } = await runCheck();
   assert.equal(code, 1);
   assert.match(out, /"knowledge" → "governance" is not an allowed write-dependency edge/);
@@ -77,7 +77,7 @@ test('NFR-34: rejects process.env read outside the config module', async () => {
 });
 
 test('reports every violation in one run, not just the first', async () => {
-  await plant('packages/audit/src/violation.ts', "import { MODULE_NAME } from '@waiqi/knowledge';\nexport const x = MODULE_NAME;\n");
+  await plant('packages/audit/src/violation.ts', "import { MODULE_NAME } from '@wikern/knowledge';\nexport const x = MODULE_NAME;\n");
   await plant('packages/retrieval/src/violation.ts', "export const leaked = process.env['X'];\n");
   const { code, out } = await runCheck();
   assert.equal(code, 1);
@@ -118,7 +118,7 @@ test('AD-10: a type-only import is NOT a write-dependency', async () => {
   // Flagging it would produce false positives as soon as modules share types.
   await plant(
     'packages/audit/src/type-only.ts',
-    "import type { DomainEvent } from '@waiqi/knowledge';\nexport type Alias = DomainEvent;\n",
+    "import type { DomainEvent } from '@wikern/knowledge';\nexport type Alias = DomainEvent;\n",
   );
   const { code, out } = await runCheck();
   assert.equal(code, 0, out);
@@ -126,7 +126,7 @@ test('AD-10: a type-only import is NOT a write-dependency', async () => {
 
 test('AD-10: a value import from the same module IS still rejected', async () => {
   // Guards the fix above from over-reaching into a blanket exemption.
-  await plant('packages/audit/src/value-import.ts', "import { MODULE_NAME } from '@waiqi/knowledge';\nexport const x = MODULE_NAME;\n");
+  await plant('packages/audit/src/value-import.ts', "import { MODULE_NAME } from '@wikern/knowledge';\nexport const x = MODULE_NAME;\n");
   const { code, out } = await runCheck();
   assert.equal(code, 1);
   assert.match(out, /not an allowed write-dependency edge/);
@@ -142,7 +142,7 @@ test('AD-5: rejects a migration table with no RLS at all', async () => {
 });
 
 test('AD-5: rejects a migration table missing FORCE ROW LEVEL SECURITY', async () => {
-  // The subtlest of the four: ENABLE alone leaves the table owner — waiqi_worker,
+  // The subtlest of the four: ENABLE alone leaves the table owner — wikern_worker,
   // which creates every table — bypassing the policy.
   await plant(
     'migrations/9002_probe.sql',
@@ -194,8 +194,8 @@ test('AD-5: a schema-qualified table STILL fails when it is missing FORCE', asyn
   assert.match(out, /probe_q2.*FORCE ROW LEVEL SECURITY/s);
 });
 
-test('importing @waiqi/shared is always permitted', async () => {
-  await plant('packages/audit/src/allowed.ts', "import { newId } from '@waiqi/shared';\nexport const x = newId;\n");
+test('importing @wikern/shared is always permitted', async () => {
+  await plant('packages/audit/src/allowed.ts', "import { newId } from '@wikern/shared';\nexport const x = newId;\n");
   const { code } = await runCheck();
   assert.equal(code, 0);
 });
@@ -286,7 +286,7 @@ test('NFR-16: reading a secret from configuration passes', async () => {
   // The rule must not fire on the sanctioned path, or it gets turned off.
   await plant(
     'packages/knowledge/src/allowed.ts',
-    "import { readSecret } from '@waiqi/shared';\n" +
+    "import { readSecret } from '@wikern/shared';\n" +
       "export const get = (env: Record<string,string>) => readSecret(env, 'PROVIDER_API_KEY');\n",
   );
   const { code, out } = await runCheck();

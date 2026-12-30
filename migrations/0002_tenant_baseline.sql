@@ -34,10 +34,10 @@ CREATE INDEX organizations_tenant_id_idx ON organizations (tenant_id, created_at
 
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 
--- ENABLE alone does NOT apply to the table OWNER. Migrations run as waiqi_worker,
--- so waiqi_worker owns every table — without FORCE, ownership itself would be a
+-- ENABLE alone does NOT apply to the table OWNER. Migrations run as wikern_worker,
+-- so wikern_worker owns every table — without FORCE, ownership itself would be a
 -- bypass route. With FORCE, the ONLY bypass in the system is the explicit
--- BYPASSRLS attribute on waiqi_worker, never an incidental consequence of who
+-- BYPASSRLS attribute on wikern_worker, never an incidental consequence of who
 -- happened to create the table. Roles holding BYPASSRLS still bypass, which is
 -- the intended and single controlled mechanism.
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;

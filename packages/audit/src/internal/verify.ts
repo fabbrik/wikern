@@ -14,7 +14,7 @@
  *                         hash. The record was modified in place.
  *
  * This is the INTERNAL verifier. FR-229's exportable artifact that lets a third
- * party verify without trusting waiqi is V1 — and is the thing that makes the
+ * party verify without trusting wikern is V1 — and is the thing that makes the
  * evidence claim meaningful to an auditor, since this function runs on the
  * operator's own infrastructure.
  */

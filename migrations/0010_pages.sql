@@ -212,7 +212,7 @@ CREATE TABLE page_link (
 
   -- No self-reference constraint here, deliberately. "A page must not link to
   -- itself" compares from_version_id's OWNING PAGE against to_page_id, and a CHECK
-  -- constraint cannot read another table. Enforced in @waiqi/knowledge instead,
+  -- constraint cannot read another table. Enforced in @wikern/knowledge instead,
   -- where the owning page is already in hand. Noted rather than silently omitted,
   -- because the obvious CHECK (from_version_id <> to_page_id) compares a version
   -- id to a page id — it would never fire and would read as protection.

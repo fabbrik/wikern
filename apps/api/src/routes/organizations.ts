@@ -9,7 +9,7 @@
 import { Type } from '@sinclair/typebox';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type pg from 'pg';
-import { withTenant, audit } from '@waiqi/shared';
+import { withTenant, audit } from '@wikern/shared';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
 import { resolveTenant } from '../tenant-context.ts';

@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/app-mcp",
+  "name": "@wikern/app-mcp",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -8,11 +8,11 @@
     "start:env": "sh with-env.sh"
   },
   "dependencies": {
-    "@waiqi/ingestion": "workspace:*",
-    "@waiqi/knowledge": "workspace:*",
-    "@waiqi/retrieval": "workspace:*",
-    "@waiqi/shared": "workspace:*",
-    "@waiqi/wiki": "workspace:*",
+    "@wikern/ingestion": "workspace:*",
+    "@wikern/knowledge": "workspace:*",
+    "@wikern/retrieval": "workspace:*",
+    "@wikern/shared": "workspace:*",
+    "@wikern/wiki": "workspace:*",
     "pg": "^8.16.3"
   }
 }

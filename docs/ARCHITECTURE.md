@@ -6,8 +6,8 @@ This is the on-demand architecture reference for Wikern. The authoritative rule 
 
 - **Monorepo:** pnpm workspace with `apps/*`, `packages/*`, `examples`.
 - **Surfaces:** `apps/api` (Fastify HTTP), `apps/mcp` (stdio MCP JSON-RPC tools server), `apps/worker` (pg-boss/outbox jobs), `apps/web` (config/RLS validation only).
-- **Core composition:** `@waiqi/wiki` owns no tables; it composes `@waiqi/ingestion`, `@waiqi/agent-platform` (synthesis seam), `@waiqi/knowledge` (append-only pages/links), and `@waiqi/retrieval` (search + receipts) inside a caller-provided `UnitOfWork`.
-- **Thin surfaces:** MCP/API validate input and perform reads; domain packages are the single writers of their tables/entities. HTTP routes delegate to `@waiqi/wiki` for writes and to domain read helpers for pages/versions/sources/receipts, mapping domain errors to the standard error shape.
+- **Core composition:** `@wikern/wiki` owns no tables; it composes `@wikern/ingestion`, `@wikern/agent-platform` (synthesis seam), `@wikern/knowledge` (append-only pages/links), and `@wikern/retrieval` (search + receipts) inside a caller-provided `UnitOfWork`.
+- **Thin surfaces:** MCP/API validate input and perform reads; domain packages are the single writers of their tables/entities. HTTP routes delegate to `@wikern/wiki` for writes and to domain read helpers for pages/versions/sources/receipts, mapping domain errors to the standard error shape.
 
 ## Invariants and enforcement
 
@@ -27,11 +27,11 @@ MCP client (LangGraph / Google ADK / official SDK / any MCP client)
   -> stdio JSON-RPC (apps/mcp: initialize, ping, tools/list, tools/call)
 HTTP client
   -> Fastify contract (apps/api routes/wiki.ts: validation, idempotency, rate limits)
-     -> @waiqi/wiki (one transaction via withTenant)
-        ingestWikiSource  -> @waiqi/ingestion (source)
-        updateWikiFromSource -> @waiqi/agent-platform draft -> @waiqi/knowledge (page/version/link) + provenance(source_page)
-        queryWiki         -> @waiqi/retrieval (lexical/semantic search) + receipt (retrieval_receipt/_hit)
-        saveDiscovery     -> @waiqi/knowledge versioned page
+     -> @wikern/wiki (one transaction via withTenant)
+        ingestWikiSource  -> @wikern/ingestion (source)
+        updateWikiFromSource -> @wikern/agent-platform draft -> @wikern/knowledge (page/version/link) + provenance(source_page)
+        queryWiki         -> @wikern/retrieval (lexical/semantic search) + receipt (retrieval_receipt/_hit)
+        saveDiscovery     -> @wikern/knowledge versioned page
 ```
 
 - **Configuration:** `apps/mcp/src/main.ts` parses `--tenant <uuid>` and optional `--agent-id`, loads role `mcp`, asserts RLS non-bypass, and requires tenant until authentication exists. `apps/mcp/with-env.sh` loads `.env` and deliberately unsets `WORKER_DATABASE_URL`. `apps/api` uses the role `api` config and the gated local tenant-header stand-in until authentication exists.
@@ -54,8 +54,8 @@ HTTP client
 
 ## Deliberate seams and current limits
 
-- **Synthesis seam:** `WikiSynthesizer` interface in `@waiqi/agent-platform`; default is deterministic `extractiveSynthesizer`; no LLM provider bundled.
-- **Embedding seam:** `Embedder` interface in `@waiqi/retrieval`; no production provider bundled; lexical fallback is explicit and reported.
+- **Synthesis seam:** `WikiSynthesizer` interface in `@wikern/agent-platform`; default is deterministic `extractiveSynthesizer`; no LLM provider bundled.
+- **Embedding seam:** `Embedder` interface in `@wikern/retrieval`; no production provider bundled; lexical fallback is explicit and reported.
 - **Framework neutrality:** examples use MCP clients, not framework integrations baked into core; framework-specific adapters are planned.
 - **Web:** configuration/RLS validator only; no Next.js UI yet.
 - **Outbox/worker consumers:** composition root registers consumers; projection consumers are future work.

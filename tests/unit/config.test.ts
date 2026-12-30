@@ -10,10 +10,10 @@ import { loadConfig, ConfigError } from '../../packages/shared/src/config.ts';
 const valid = {
   NODE_ENV: 'development',
   LOG_LEVEL: 'debug',
-  DATABASE_URL: 'postgres://waiqi_app:pw@localhost:5432/waiqi',
+  DATABASE_URL: 'postgres://wikern_app:pw@localhost:5432/wikern',
   VALKEY_URL: 'redis://localhost:6379',
   OBJECT_STORAGE_ENDPOINT: 'http://localhost:9000',
-  OBJECT_STORAGE_BUCKET: 'waiqi-attachments',
+  OBJECT_STORAGE_BUCKET: 'wikern-attachments',
   OBJECT_STORAGE_ACCESS_KEY_ID: 'k',
   OBJECT_STORAGE_SECRET_ACCESS_KEY: 's',
   PORT: '3001',
@@ -59,7 +59,7 @@ test('malformed URL is rejected and the credential is not echoed back', () => {
 });
 
 test('wrong protocol is rejected', () => {
-  assert.throws(() => loadConfig('api', { ...valid, DATABASE_URL: 'mysql://localhost:3306/waiqi' }), ConfigError);
+  assert.throws(() => loadConfig('api', { ...valid, DATABASE_URL: 'mysql://localhost:3306/wikern' }), ConfigError);
 });
 
 test('out-of-range port is rejected', () => {
@@ -74,7 +74,7 @@ test('invalid enum value is rejected', () => {
 
 test('AD-6: api process is REFUSED the RLS-bypassing credential', () => {
   try {
-    loadConfig('api', { ...valid, WORKER_DATABASE_URL: 'postgres://waiqi_worker:pw@localhost:5432/waiqi' });
+    loadConfig('api', { ...valid, WORKER_DATABASE_URL: 'postgres://wikern_worker:pw@localhost:5432/wikern' });
     assert.fail('expected ConfigError — an api process must not hold the worker credential');
   } catch (error) {
     assert.ok(error instanceof ConfigError);
@@ -84,7 +84,7 @@ test('AD-6: api process is REFUSED the RLS-bypassing credential', () => {
 
 test('AD-6: web process is REFUSED the RLS-bypassing credential', () => {
   assert.throws(
-    () => loadConfig('web', { ...valid, WORKER_DATABASE_URL: 'postgres://waiqi_worker:pw@localhost:5432/waiqi' }),
+    () => loadConfig('web', { ...valid, WORKER_DATABASE_URL: 'postgres://wikern_worker:pw@localhost:5432/wikern' }),
     ConfigError,
   );
 });
@@ -106,9 +106,9 @@ test('AD-6: worker credential must DIFFER from the request-path credential', () 
 test('AD-6: worker with two distinct credentials loads', () => {
   const config = loadConfig('worker', {
     ...valid,
-    WORKER_DATABASE_URL: 'postgres://waiqi_worker:pw@localhost:5432/waiqi',
+    WORKER_DATABASE_URL: 'postgres://wikern_worker:pw@localhost:5432/wikern',
   });
-  assert.equal(config.workerDatabaseUrl, 'postgres://waiqi_worker:pw@localhost:5432/waiqi');
+  assert.equal(config.workerDatabaseUrl, 'postgres://wikern_worker:pw@localhost:5432/wikern');
   assert.notEqual(config.workerDatabaseUrl, config.databaseUrl);
 });
 

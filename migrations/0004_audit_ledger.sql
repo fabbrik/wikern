@@ -72,7 +72,7 @@ CREATE POLICY tenant_isolation ON audit_event
 
 -- Append-only, enforced rather than conventional.
 --
--- Revoking UPDATE/DELETE is insufficient: waiqi_worker OWNS this table and can
+-- Revoking UPDATE/DELETE is insufficient: wikern_worker OWNS this table and can
 -- grant privileges back to itself. A trigger cannot be bypassed that way.
 --
 -- LIMITATION, stated rather than implied: a superuser can disable this trigger.
@@ -97,7 +97,7 @@ CREATE TRIGGER audit_event_no_delete
   FOR EACH ROW EXECUTE FUNCTION audit_event_append_only();
 
 -- Defence in depth. The trigger is the guarantee; these are the second lock.
-REVOKE UPDATE, DELETE ON audit_event FROM waiqi_app, waiqi_worker;
+REVOKE UPDATE, DELETE ON audit_event FROM wikern_app, wikern_worker;
 
 
 -- Monotonic insertion order for the journal.

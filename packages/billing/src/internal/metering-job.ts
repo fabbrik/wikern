@@ -28,7 +28,7 @@
  * exactly what the billing-service-fails runbook forbids.
  */
 
-import { withTenant, type Queryable } from '@waiqi/shared';
+import { withTenant, type Queryable } from '@wikern/shared';
 import { measureStorage, recordUsage } from './usage.ts';
 
 export interface MeteringResult {

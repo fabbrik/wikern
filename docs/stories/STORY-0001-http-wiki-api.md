@@ -7,11 +7,11 @@
 
 ## Objective
 
-Expose the four `@waiqi/wiki` loop operations through the existing Fastify endpoint contract, tenant context, idempotency, rate limiting, error shape, and audit behavior, without duplicating domain logic or weakening boundaries.
+Expose the four `@wikern/wiki` loop operations through the existing Fastify endpoint contract, tenant context, idempotency, rate limiting, error shape, and audit behavior, without duplicating domain logic or weakening boundaries.
 
 ## Business context
 
-`@waiqi/wiki` is already the shared framework-neutral loop and is exposed through the stdio MCP server. The Fastify API foundation currently only exposes organizations, health, readiness, metrics, and OpenAPI. HTTP clients need the same source-backed loop (see `docs/PRD.md` and `docs/ARCHITECTURE.md`).
+`@wikern/wiki` is already the shared framework-neutral loop and is exposed through the stdio MCP server. The Fastify API foundation currently only exposes organizations, health, readiness, metrics, and OpenAPI. HTTP clients need the same source-backed loop (see `docs/PRD.md` and `docs/ARCHITECTURE.md`).
 
 ## Acceptance criteria
 
@@ -27,7 +27,7 @@ Expose the four `@waiqi/wiki` loop operations through the existing Fastify endpo
 ## Scope
 
 - New API route module for the four wiki loop operations, wired in `apps/api/src/main.ts`.
-- Deliberate API package dependency edges to `@waiqi/wiki` and `@waiqi/ingestion` for loop orchestration and domain error mapping.
+- Deliberate API package dependency edges to `@wikern/wiki` and `@wikern/ingestion` for loop orchestration and domain error mapping.
 - Unit and integration tests.
 
 ## Out of scope
@@ -40,7 +40,7 @@ Expose the four `@waiqi/wiki` loop operations through the existing Fastify endpo
 
 - Modules (see `docs/CODE_MAP.md`): API surface, wiki orchestrator, knowledge, ingestion, retrieval, shared contract/controls.
 - Relevant files/interfaces: `apps/api/src/routes/wiki.ts` (new), `apps/api/src/main.ts`, `apps/api/package.json`, `infrastructure/ci/check-architecture.ts` (`ALLOWED_EDGES`), `tests/unit/wiki-api.test.ts` (new), `tests/integration/wiki-api.test.ts` (new).
-- Direct dependencies: `@waiqi/wiki`, `@waiqi/ingestion`, `@waiqi/knowledge`, `@waiqi/retrieval` (already allowed), `@waiqi/shared`.
+- Direct dependencies: `@wikern/wiki`, `@wikern/ingestion`, `@wikern/knowledge`, `@wikern/retrieval` (already allowed), `@wikern/shared`.
 
 ## Architecture constraints
 
@@ -51,7 +51,7 @@ Expose the four `@waiqi/wiki` loop operations through the existing Fastify endpo
 
 ## Implementation steps
 
-1. Add API route contracts and handlers over `@waiqi/wiki` with shared idempotency/domain-error helpers.
+1. Add API route contracts and handlers over `@wikern/wiki` with shared idempotency/domain-error helpers.
 2. Wire routes in `apps/api/src/main.ts` and add deliberate package edges/dependencies.
 3. Add unit tests for contract registration, validation, auth errors, and required idempotency keys.
 4. Add integration tests for ingest → update → query → save, replay/conflict behavior, and tenant isolation.

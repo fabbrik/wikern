@@ -35,12 +35,12 @@ specification of intended failure handling, not operational guidance, and is lab
 
 ## Standing facts for every incident
 
-- **Correlation id** is on every log line and every response header (`x-waiqi-correlation-id`).
+- **Correlation id** is on every log line and every response header (`x-wikern-correlation-id`).
   It is also recorded in the audit ledger, so a request can be followed from log to evidence.
 - **Trace id** (`traceparent`) joins work that spans several requests. Note the difference: one trace,
   many correlation ids.
-- **Metrics**: `GET /api/v1/metrics` — `waiqi_http_requests_total`,
-  `waiqi_http_request_duration_seconds`, `waiqi_dependency_failures_total`.
+- **Metrics**: `GET /api/v1/metrics` — `wikern_http_requests_total`,
+  `wikern_http_request_duration_seconds`, `wikern_dependency_failures_total`.
 - **Readiness**: `GET /api/v1/ready` returns 503 with a per-dependency breakdown. Use it first.
 - **Liveness**: `GET /api/v1/health` — process only, deliberately checks nothing external.
 

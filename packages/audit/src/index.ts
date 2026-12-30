@@ -1,5 +1,5 @@
 /**
- * @waiqi/audit — public interface.
+ * @wikern/audit — public interface.
  *
  * Sole writer (AD-9) of: AuditEvent, ChainAnchor, outbox.
  *

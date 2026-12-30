@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { audit, newId, SYSTEM_ACTOR_ID, type UnitOfWork } from '@waiqi/shared';
+import { audit, newId, SYSTEM_ACTOR_ID, type UnitOfWork } from '@wikern/shared';
 
 export type SourceActorType = 'human' | 'agent' | 'system' | 'service';
 

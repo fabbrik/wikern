@@ -1,5 +1,5 @@
 /**
- * @waiqi/agent-platform — public interface.
+ * @wikern/agent-platform — public interface.
  *
  * Sole writer (AD-9) of: AgentPolicy, ContextPolicy, PolicyVersion, Prompt.
  *

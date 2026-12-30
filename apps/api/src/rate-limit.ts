@@ -313,7 +313,7 @@ export function currentRateLimitStore(): RateLimitStore {
  */
 export function principalFor(request: { headers: Record<string, unknown>; ip: string }): string {
   // Read through TENANT_HEADER rather than a literal: the first version of this
-  // hard-coded 'x-waiqi-tenant', which silently never matched, so every request
+  // hard-coded 'x-wikern-tenant', which silently never matched, so every request
   // fell back to IP scoping and the per-tenant limit did not exist. The
   // integration test caught it only because a request reached the handler and
   // came back 401.

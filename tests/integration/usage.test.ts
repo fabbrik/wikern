@@ -18,8 +18,8 @@ import {
   usageForPeriod,
 } from '../../packages/billing/src/index.ts';
 
-const APP_URL = 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi';
-const WORKER_URL = 'postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi';
+const APP_URL = 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern';
+const WORKER_URL = 'postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern';
 
 let app: pg.Client;
 let worker: pg.Client;

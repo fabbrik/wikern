@@ -12,14 +12,14 @@
  * essentially tuning-free — the property that matters when the corpus is somebody
  * else's and you never see it.
  *
- * AD-10 note: this package may not import @waiqi/knowledge, so it queries the
+ * AD-10 note: this package may not import @wikern/knowledge, so it queries the
  * page tables directly and returns identifiers plus a snippet. A caller wanting
  * full content calls `readVersion` in the knowledge package with the version ids
  * returned here. That split is the declared architecture, and it keeps retrieval
  * from becoming a second, divergent reader of page content.
  */
 
-import type { UnitOfWork } from '@waiqi/shared';
+import type { UnitOfWork } from '@wikern/shared';
 import { toVectorLiteral, type Embedder } from './embedder.ts';
 
 /** Which legs actually contributed. Reported so lexical-only is never mistaken for hybrid. */

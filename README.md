@@ -21,13 +21,13 @@ This direction is inspired by [Andrej Karpathy's LLM Wiki pattern](https://gist.
 Implemented today:
 
 - A TypeScript monorepo with a Fastify HTTP API, PostgreSQL tenant isolation, append-only page versions, links and graph traversal, audit records, background jobs, and tests.
-- A framework-independent wiki loop in `@waiqi/wiki`: `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery`. Raw sources are stored immutably with provenance to exact page versions; queries return version-pinned citations and persist a replayable retrieval receipt.
+- A framework-independent wiki loop in `@wikern/wiki`: `ingestWikiSource`, `updateWikiFromSource`, `queryWiki`, and `saveDiscovery`. Raw sources are stored immutably with provenance to exact page versions; queries return version-pinned citations and persist a replayable retrieval receipt.
 - A stdio MCP server in `apps/mcp` exposing the loop as tools: `ingest_source`, `update_wiki`, `query_wiki`, `read_page`, `read_version`, `save_discovery`, `list_pages`, `list_sources`, and `read_receipt`.
 - HTTP wiki loop endpoints in `apps/api` (see [HTTP API](#http-api)), using the same tenant-scoped loop, request validation, rate limits, idempotency contract, and error shape.
 
 Important limits:
 
-- Default synthesis is deterministic and extractive, not LLM-generated. An LLM-backed `WikiSynthesizer` implementing the seam in `@waiqi/agent-platform` can be supplied by a caller, but no provider is bundled.
+- Default synthesis is deterministic and extractive, not LLM-generated. An LLM-backed `WikiSynthesizer` implementing the seam in `@wikern/agent-platform` can be supplied by a caller, but no provider is bundled.
 - Embeddings have a provider interface but no bundled provider, so `query_wiki` currently reports `mode: "lexical"`.
 - Framework integrations are not shipped as adapters. Any MCP-capable framework can launch the server and use the tools above.
 - Authentication is incomplete. The API permits a caller-supplied tenant header in local development, and the MCP server takes `--tenant <uuid>` because no user/agent authentication model exists yet. Do not expose either surface publicly.
@@ -92,8 +92,6 @@ Read/list parity with the MCP read helpers:
 
 The four loop endpoints require an `Idempotency-Key` header; reads are naturally idempotent and do not. Every route validates input through the endpoint contract (also published at `GET /api/v1/openapi.json`). Replays return the original status/body; reuse with different content returns `409 idempotency_key_reuse`. Errors use `{ code, correlationId, retryable }`, with missing or other-tenant resources returning the same padded `404 not_found`. In local development the tenant comes from the gated tenant header stand-in (`ALLOW_HEADER_TENANT`); authentication is still incomplete, so do not expose the API publicly.
 
-The project was previously called `waiqi`. Internal `@waiqi/*` package names and database identifiers remain unchanged in this initial source publication to preserve compatibility.
-
 ## Cross-framework example
 
 `examples/` contains a deterministic demo that drives the same stdio MCP server from two independent framework clients against one tenant:
@@ -105,7 +103,7 @@ The project was previously called `waiqi`. Internal `@waiqi/*` package names and
 Each step is its own OS process launching its own `apps/mcp` server, and every step uses the framework's real MCP client. The steps are scripted rather than LLM-driven, so the demo needs no model credentials; it is an example, not a shipped framework adapter. With the local Postgres and Valkey services running and migrations applied:
 
 ```sh
-pnpm --filter @waiqi/examples demo
+pnpm --filter @wikern/examples demo
 ```
 
 The demo creates a fresh tenant and prints a JSON summary; pass `--tenant <uuid>` to reuse a seeded tenant (see `demo:seed`). The official MCP TypeScript SDK compatibility check lives in `tests/integration/mcp-official-client.test.ts`.
@@ -128,9 +126,9 @@ The Compose stack supplies development configuration and runs dependency install
 |---|---|
 | `pnpm verify` | Architecture checks, type checking, and unit tests |
 | `pnpm test:integration` | Integration tests; requires the local stack |
-| `pnpm --filter @waiqi/app-mcp start --tenant <uuid>` | Run the stdio MCP server with environment variables already exported |
-| `pnpm --filter @waiqi/app-mcp start:env --tenant <uuid>` | Run the stdio MCP server with repo `.env` loaded and `WORKER_DATABASE_URL` removed |
-| `pnpm --filter @waiqi/examples demo` | Run the deterministic two-framework demo against a local stack |
+| `pnpm --filter @wikern/app-mcp start --tenant <uuid>` | Run the stdio MCP server with environment variables already exported |
+| `pnpm --filter @wikern/app-mcp start:env --tenant <uuid>` | Run the stdio MCP server with repo `.env` loaded and `WORKER_DATABASE_URL` removed |
+| `pnpm --filter @wikern/examples demo` | Run the deterministic two-framework demo against a local stack |
 | `pnpm db:migrate` | Apply migrations using host environment configuration |
 | `pnpm dev:down` | Stop the local stack and preserve volumes |
 | `pnpm dev:clean` | Stop the stack and delete its data volumes |

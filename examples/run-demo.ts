@@ -11,7 +11,7 @@
  * Each step runs in its own OS process and launches its own `apps/mcp` stdio
  * server against the same tenant. No LLM credentials are required.
  *
- * Usage: pnpm --filter @waiqi/examples demo [-- --tenant <uuid>]
+ * Usage: pnpm --filter @wikern/examples demo [-- --tenant <uuid>]
  */
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';

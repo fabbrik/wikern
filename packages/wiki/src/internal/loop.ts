@@ -5,22 +5,22 @@
  * modules and a surface (MCP today, HTTP next), so the loop has one
  * implementation rather than one per surface:
  *
- *   - sources are stored by @waiqi/ingestion (immutable raw originals)
- *   - drafts come from the @waiqi/agent-platform synthesis seam
- *   - pages are written by @waiqi/knowledge (append-only versions)
- *   - search and receipts belong to @waiqi/retrieval
+ *   - sources are stored by @wikern/ingestion (immutable raw originals)
+ *   - drafts come from the @wikern/agent-platform synthesis seam
+ *   - pages are written by @wikern/knowledge (append-only versions)
+ *   - search and receipts belong to @wikern/retrieval
  *
  * Everything below runs inside the caller's {@link UnitOfWork}, so each
  * operation is one transaction with one tenant context. A surface must not
  * open separate transactions per step and call that the same loop.
  */
 
-import { audit, type UnitOfWork } from '@waiqi/shared';
+import { audit, type UnitOfWork } from '@wikern/shared';
 import {
   extractiveSynthesizer,
   slugify,
   type WikiSynthesizer,
-} from '@waiqi/agent-platform';
+} from '@wikern/agent-platform';
 import {
   ingestSource,
   linkSourceToVersion,
@@ -29,7 +29,7 @@ import {
   type IngestSourceInput,
   type IngestSourceResult,
   type Source,
-} from '@waiqi/ingestion';
+} from '@wikern/ingestion';
 import {
   PageNotFoundError,
   addLink,
@@ -39,13 +39,13 @@ import {
   readPage,
   readVersion,
   type PageVersion,
-} from '@waiqi/knowledge';
+} from '@wikern/knowledge';
 import {
   recordReceipt,
   search,
   type Embedder,
   type SearchMode,
-} from '@waiqi/retrieval';
+} from '@wikern/retrieval';
 
 /** Stable default agent author id (UUIDv7-shaped, valid for page_version.author_id). */
 export const DEFAULT_AGENT_ID = '00000000-0000-7000-8000-000000000001';
@@ -86,7 +86,7 @@ function assertSlug(slug: string): void {
 
 /**
  * Store a raw source, attributing the audit entry to the acting agent.
- * Thin alias over @waiqi/ingestion so surfaces have one entry point.
+ * Thin alias over @wikern/ingestion so surfaces have one entry point.
  */
 export async function ingestWikiSource(
   uow: UnitOfWork,

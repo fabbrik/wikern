@@ -19,7 +19,7 @@
  * vectors, then cut over when the backfill completes.
  */
 
-import { newId, type UnitOfWork } from '@waiqi/shared';
+import { newId, type UnitOfWork } from '@wikern/shared';
 import { toVectorLiteral, type Embedder } from './embedder.ts';
 
 const UPSERT_EMBEDDING_SQL = `

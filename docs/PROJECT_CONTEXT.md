@@ -12,7 +12,7 @@ Wikern is an early-stage, local-first knowledge engine for persistent, source-ba
 
 ## Architecture in one paragraph
 
-`apps/*` are thin surfaces/composition roots. `packages/*` own domain capabilities with a single public `src/index.ts` boundary and implementation in `src/internal/`. `@waiqi/wiki` orchestrates ingestion, synthesis, knowledge, and retrieval without owning tables. PostgreSQL migrations create tenant-scoped tables with forced RLS; write/request paths use the RLS-constrained `DATABASE_URL`, and only the worker may use `WORKER_DATABASE_URL`. `infrastructure/ci/check-architecture.ts` enforces one-way package edges, no cycles, config-only `process.env` reads, and migration RLS rules.
+`apps/*` are thin surfaces/composition roots. `packages/*` own domain capabilities with a single public `src/index.ts` boundary and implementation in `src/internal/`. `@wikern/wiki` orchestrates ingestion, synthesis, knowledge, and retrieval without owning tables. PostgreSQL migrations create tenant-scoped tables with forced RLS; write/request paths use the RLS-constrained `DATABASE_URL`, and only the worker may use `WORKER_DATABASE_URL`. `infrastructure/ci/check-architecture.ts` enforces one-way package edges, no cycles, config-only `process.env` reads, and migration RLS rules.
 
 ## Constraints to preserve
 

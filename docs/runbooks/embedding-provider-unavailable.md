@@ -13,7 +13,7 @@
 
 ## Detect
 
-Queue depth for the embedding job, plus `waiqi_dependency_failures_total{dependency="embedding_provider"}`.
+Queue depth for the embedding job, plus `wikern_dependency_failures_total{dependency="embedding_provider"}`.
 
 ## Related
 NFR-9 · NFR-12 · [partial-ingestion](partial-ingestion.md) · [vector-index-unavailable](vector-index-unavailable.md)

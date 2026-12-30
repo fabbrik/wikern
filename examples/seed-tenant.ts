@@ -1,7 +1,7 @@
 /**
  * Create (or ignore an existing) demo tenant and print its id.
  *
- * Usage: pnpm --filter @waiqi/examples demo:seed [-- --tenant <uuid>]
+ * Usage: pnpm --filter @wikern/examples demo:seed [-- --tenant <uuid>]
  */
 import { assertUuid, newTenantId, parseCliArgs, seedTenant } from './shared.ts';
 

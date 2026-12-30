@@ -5,14 +5,14 @@
  * see when it answered?" must stay answerable after the wiki moves on. A receipt
  * stores the query, the mode (so lexical-only is never mistaken for hybrid), and
  * the ordered version ids that were returned. Handing those ids back to
- * `readVersion` in @waiqi/knowledge reconstructs the exact content — that is what
+ * `readVersion` in @wikern/knowledge reconstructs the exact content — that is what
  * makes a citation verifiable rather than merely displayed.
  *
  * Written by the retrieval module, which is the sole writer (AD-9) of
  * retrieval_receipt and retrieval_receipt_hit (migration 0012).
  */
 
-import { newId, type UnitOfWork } from '@waiqi/shared';
+import { newId, type UnitOfWork } from '@wikern/shared';
 import type { SearchResult, SearchMode } from './search.ts';
 
 export interface ReceiptHit {

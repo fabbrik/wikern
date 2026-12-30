@@ -15,7 +15,7 @@
  * the event permanently marked consumed but never processed. Silent event loss.
  */
 
-import type { TransactionScope } from '@waiqi/shared';
+import type { TransactionScope } from '@wikern/shared';
 
 const CLAIM_SQL = `
   INSERT INTO outbox_consumption (event_id, consumer, tenant_id)

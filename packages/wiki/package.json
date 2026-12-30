@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/wiki",
+  "name": "@wikern/wiki",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,10 +7,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@waiqi/agent-platform": "workspace:*",
-    "@waiqi/ingestion": "workspace:*",
-    "@waiqi/knowledge": "workspace:*",
-    "@waiqi/retrieval": "workspace:*",
-    "@waiqi/shared": "workspace:*"
+    "@wikern/agent-platform": "workspace:*",
+    "@wikern/ingestion": "workspace:*",
+    "@wikern/knowledge": "workspace:*",
+    "@wikern/retrieval": "workspace:*",
+    "@wikern/shared": "workspace:*"
   }
 }

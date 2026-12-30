@@ -12,7 +12,7 @@
  * the database would reject it and because it would be wrong.
  */
 
-import { newId, type UnitOfWork } from '@waiqi/shared';
+import { newId, type UnitOfWork } from '@wikern/shared';
 import { InvalidPageError, PageNotFoundError } from './errors.ts';
 
 export interface Link {

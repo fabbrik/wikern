@@ -1,5 +1,5 @@
 /**
- * @waiqi/index — public interface.
+ * @wikern/index — public interface.
  *
  * Sole writer (AD-9) of: Chunk, Embedding, SearchIndexRecord.
  *

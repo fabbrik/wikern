@@ -3,9 +3,9 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** STORY-0003 idempotency hardening `854e1d6 Harden shared idempotency execution` (prior: `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
+- **Last committed baseline:** STORY-0004 HTTP history/traversal `de7380f Expose page history and graph traversal over HTTP` (prior: `854e1d6`, `0757381`, `9e53526`, `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
 - **Framework installation:** completed and committed locally; nothing pushed.
-- **Latest feature slice (committed locally, not pushed):** STORY-0004 HTTP page history and traversal endpoints (`GET /api/v1/wiki/pages/:slug/history`, `/reachable`) using existing `pageHistory`/`traverse` helpers.
+- **Latest slice (committed locally, not pushed):** Project-wide rename to Wikern completed across packages (`@wikern/*`), code identifiers, env/DB/object-storage dev identifiers, compose project, migrations, tests, docs; intentionally updated historical migration role/comments for the rename per maintainer request.
 - **Current capabilities:** wiki loop + stdio MCP server + full HTTP wiki loop/read/list/history/traversal endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
 
 ## Decisions made (2026-12-29 framework install)
@@ -23,7 +23,7 @@
 
 ## Decisions made (2026-12-29 STORY-0001 HTTP wiki API)
 
-- HTTP surface routes delegate to `@waiqi/wiki` inside one `withTenant` transaction per request; API owns transport contract only (no direct domain table writes).
+- HTTP surface routes delegate to `@wikern/wiki` inside one `withTenant` transaction per request; API owns transport contract only (no direct domain table writes).
 - Added deliberate downward edges `api -> wiki`, `api -> ingestion` in `ALLOWED_EDGES`; no cycles; architecture check passes.
 - All four endpoints require `Idempotency-Key` (`lookupIdempotent`/`storeIdempotent` in the same transaction as the effect); replays return original status/body, key reuse with different content returns 409 `idempotency_key_reuse`.
 - Domain errors map to `{code, correlationId, retryable}`: `InvalidWikiInputError`/`InvalidSourceError`/`InvalidPageError` → 400 `invalid_request`, `SourceNotFoundError`/`PageNotFoundError` → shared padded 404 `not_found`, `StaleEditError` → 409 `stale_edit`, `SlugConflictError` → 409 `slug_conflict`.
@@ -40,7 +40,7 @@
 ## Decisions made (2026-12-29 STORY-0002 HTTP wiki reads)
 
 - Added optional `querystring` schema support to `EndpointContract`/`registerEndpoint` so query validation and OpenAPI query parameters stay contract-derived (no new control gaps; Fastify schema validation already wired).
-- Read/list routes use `idempotency: 'natural'`, read rate bucket cost 1, and `auditBehavior: 'none'`; they run inside one `withTenant` unit of work and delegate to `@waiqi/knowledge`/`@waiqi/ingestion`/`@waiqi/retrieval` read helpers without SQL or writes in the API.
+- Read/list routes use `idempotency: 'natural'`, read rate bucket cost 1, and `auditBehavior: 'none'`; they run inside one `withTenant` unit of work and delegate to `@wikern/knowledge`/`@wikern/ingestion`/`@wikern/retrieval` read helpers without SQL or writes in the API.
 - `ReceiptNotFoundError` added to the shared 404 `not_found` mapping; missing and cross-tenant resources remain indistinguishable (padded by server hook).
 - No new package edges, migrations, or env vars.
 
@@ -77,6 +77,21 @@
 - Compose-network integration `tests/integration/wiki-api.test.ts` — 4 passed, 0 failed.
 - `pnpm verify` — architecture check passed, typecheck passed, 224 unit tests passed (0 failed).
 - Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image.
+
+## Decisions made (2026-12-29 project rename — Wikern)
+
+- Maintainer requested removing all old-name references and using Wikern; renamed npm packages (`@wikern/*`), app package names/filters, Fastify decorator (`wikern`), tenant header (`x-wikern-tenant-id`), metric prefix (`wikern_`), token prefix (`wikern_v1_`), database roles/database/dev credentials/object-storage bucket/keys, Compose project (`wikern`), migrations/comments, tests, examples, and docs/state.
+- Deliberate exception to the usual no-edit-shipped-migrations rule: historical migrations contained old role identifiers that a fresh database initialized with new roles would reference; updated for consistency with the requested rename before any production release baseline.
+- Local Compose data stack recreated under project `wikern` with a fresh volume; old `waiqi_*` volumes/containers were preserved/stopped, not deleted. No git history rewrite performed.
+
+## Validation (project rename)
+
+- `pnpm install --frozen-lockfile` passed with renamed workspace packages.
+- `pnpm run check:architecture` passed (16 modules; 19 migration tables RLS-enabled/forced/policied).
+- `pnpm run typecheck` passed.
+- `pnpm test` — 224 unit tests passed (0 failed).
+- Fresh `wikern` Postgres/Valkey stack: all 13 migrations applied; Compose-network integration `tests/integration/api-contract.test.ts tests/integration/wiki-api.test.ts` — 28 passed, 0 failed.
+- Full integration suite not run (minio/mc pull unavailable).
 
 ## Remaining work / known gaps
 

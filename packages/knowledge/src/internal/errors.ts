@@ -1,5 +1,5 @@
 /**
- * Domain errors for @waiqi/knowledge.
+ * Domain errors for @wikern/knowledge.
  *
  * These are distinct types rather than one generic error because the API layer
  * maps them to different status codes, and a caller that wants to distinguish

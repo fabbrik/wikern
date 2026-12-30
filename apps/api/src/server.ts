@@ -29,7 +29,7 @@ import {
   type Config,
   type ErrorShape,
   type SpanContext,
-} from '@waiqi/shared';
+} from '@wikern/shared';
 
 export const API_PREFIX = '/api/v1';
 
@@ -66,7 +66,7 @@ const ErrorSchema = Type.Object({
 
 declare module 'fastify' {
   interface FastifyInstance {
-    waiqi: { readonly allowHeaderTenant: boolean };
+    wikern: { readonly allowHeaderTenant: boolean };
   }
   interface FastifyRequest {
     correlationId: string;
@@ -115,7 +115,7 @@ export async function buildServer(config: Config, ops?: OperationalDeps): Promis
     },
   }).withTypeProvider<TypeBoxTypeProvider>();
 
-  app.decorate('waiqi', { allowHeaderTenant: config.allowHeaderTenant });
+  app.decorate('wikern', { allowHeaderTenant: config.allowHeaderTenant });
 
   // NFR-17/NFR-18: registered before anything else so a response cannot escape
   // without them — including errors, 404s and unmatched routes.
@@ -201,7 +201,7 @@ export async function buildServer(config: Config, ops?: OperationalDeps): Promis
   await app.register(swagger, {
     openapi: {
       info: {
-        title: 'waiqi',
+        title: 'wikern',
         version: '1.0.0',
         description:
           'Context governance platform. Every endpoint declares authentication, authorization, ' +

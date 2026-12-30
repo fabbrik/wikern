@@ -8,7 +8,7 @@ in §9.8 because it is the case a naive permission check misses entirely.
 ## Expected behaviour when built
 
 - NFR-41: revocation propagates to **every read path** within 60 seconds, measured and alerted. The
-  measurement now has somewhere to land (`waiqi_dependency_failures_total` and the duration histogram
+  measurement now has somewhere to land (`wikern_dependency_failures_total` and the duration histogram
   are the seam), but the propagation itself does not exist yet.
 - AD-24's version-fenced projections are the mechanism: a projection carries the permission version it
   was built against, so a stale projection is detectable rather than merely old.

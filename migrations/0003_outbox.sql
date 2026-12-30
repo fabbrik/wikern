@@ -44,7 +44,7 @@ ALTER TABLE outbox FORCE ROW LEVEL SECURITY;
 
 -- Not a formality: outbox rows carry tenant_id, and a request-path read of
 -- another tenant's outbox would leak which aggregates changed and when. The
--- dispatcher runs as waiqi_worker (BYPASSRLS) and sees every tenant, which is
+-- dispatcher runs as wikern_worker (BYPASSRLS) and sees every tenant, which is
 -- what a dispatcher must do.
 CREATE POLICY tenant_isolation ON outbox
   FOR ALL

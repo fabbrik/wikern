@@ -10,8 +10,8 @@ import { PgBoss } from 'pg-boss';
 import { withTenant, withTransaction, emit, txAdapter } from '../../packages/shared/src/index.ts';
 import { dispatchOnce, oncePerEvent, type Consumer } from '../../packages/audit/src/index.ts';
 
-const APP_URL = 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi';
-const WORKER_URL = 'postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi';
+const APP_URL = 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern';
+const WORKER_URL = 'postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern';
 
 const TENANT_A = '018f3a1c-0000-7000-8000-00000000000a';
 const AGG_1 = '018f3a1c-0000-7000-8000-000000000101';

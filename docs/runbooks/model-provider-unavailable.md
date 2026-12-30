@@ -14,7 +14,7 @@
 
 ## Detect
 
-`waiqi_dependency_failures_total{dependency="model_provider"}` and circuit-breaker state.
+`wikern_dependency_failures_total{dependency="model_provider"}` and circuit-breaker state.
 
 ## Related
 NFR-38 · NFR-13 · NFR-27 (per-tenant retention preference) · [token-budget-exceeded](token-budget-exceeded.md)

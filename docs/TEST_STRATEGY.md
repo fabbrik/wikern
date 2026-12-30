@@ -12,7 +12,7 @@ Validation must be evidence-based: run the narrowest useful check while iteratin
 | Full gate | `pnpm verify` | Architecture + typecheck + unit tests | No services |
 | Integration | `pnpm test:integration` | Real PostgreSQL/Valkey/API/MCP/worker behavior and RLS/audit/retention/usage loops | Docker Compose stack running and migrated |
 | Targeted test | `node --test tests/unit/<file>.test.ts` or `node --test tests/integration/<file>.test.ts` | Fast feedback for one area | Depends on test |
-| Demo smoke | `pnpm --filter @waiqi/examples demo` | LangGraph + Google ADK clients share one wiki through `apps/mcp` | Local Postgres/Valkey + migrations, `.env` or exported vars |
+| Demo smoke | `pnpm --filter @wikern/examples demo` | LangGraph + Google ADK clients share one wiki through `apps/mcp` | Local Postgres/Valkey + migrations, `.env` or exported vars |
 
 ## Test inventory
 

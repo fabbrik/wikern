@@ -9,7 +9,7 @@ components the system may operate without.
 ## Detect
 
 - `GET /api/v1/ready` → 503 with `{"name":"postgres","state":"unavailable"}`
-- `waiqi_dependency_failures_total{dependency="postgres"}` climbing
+- `wikern_dependency_failures_total{dependency="postgres"}` climbing
 - API logs: connection errors carrying the correlation id of each affected request
 
 ## Expected behaviour

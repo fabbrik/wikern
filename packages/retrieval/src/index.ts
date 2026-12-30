@@ -1,5 +1,5 @@
 /**
- * @waiqi/retrieval — public interface.
+ * @wikern/retrieval — public interface.
  *
  * Sole writer (AD-9) of: page_version_embedding, retrieval_receipt and
  * retrieval_receipt_hit (migration 0012).
@@ -16,10 +16,10 @@
  *
  *  - **Results name versions, not pages.** Every hit carries the `versionId` it
  *    matched, which is what makes a retrieval reproducible after the page has
- *    moved on. Pass it to `readVersion` in @waiqi/knowledge to recover exactly
+ *    moved on. Pass it to `readVersion` in @wikern/knowledge to recover exactly
  *    what was matched.
  *
- * AD-10: this package must not import @waiqi/knowledge, so it returns identifiers
+ * AD-10: this package must not import @wikern/knowledge, so it returns identifiers
  * and a snippet rather than full page content. Resolving those ids is the
  * caller's job, which keeps one reader of page content rather than two that can
  * disagree.

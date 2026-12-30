@@ -16,8 +16,8 @@
  *
  * A synthesizer returns a DRAFT. It does not write to the database and it does
  * not bypass the page-version or provenance rules; the caller applies the draft
- * through @waiqi/knowledge and records source_page provenance through
- * @waiqi/ingestion.
+ * through @wikern/knowledge and records source_page provenance through
+ * @wikern/ingestion.
  */
 
 export interface SourceMaterial {
@@ -67,7 +67,7 @@ const MAX_LINKS = 50;
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]*$/;
 const WIKI_LINK_RE = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g;
 
-/** Turn a human title into a slug accepted by @waiqi/knowledge. */
+/** Turn a human title into a slug accepted by @wikern/knowledge. */
 export function slugify(text: string): string {
   const slug = text
     .normalize('NFKD')

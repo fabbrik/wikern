@@ -1,5 +1,5 @@
 /**
- * @waiqi/knowledge — public interface.
+ * @wikern/knowledge — public interface.
  *
  * Sole writer (AD-9) of: page, page_version, page_current, page_link.
  *

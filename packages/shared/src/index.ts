@@ -1,11 +1,11 @@
 /**
- * @waiqi/shared — cross-cutting primitives every module may import.
+ * @wikern/shared — cross-cutting primitives every module may import.
  *
  * This package owns no domain entities and depends on no domain package.
  * It is the only package any other package may import freely (AD-10).
  */
 export { loadConfig, ConfigError, type Config } from './config.ts';
-export { WaiqiError, type ErrorShape } from './errors.ts';
+export { wikernError, type ErrorShape } from './errors.ts';
 export { newId } from './ids.ts';
 export {
   parseEnvelope,

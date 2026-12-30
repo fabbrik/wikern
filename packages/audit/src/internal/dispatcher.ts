@@ -26,7 +26,7 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-import { parseEnvelope, UnknownEnvelopeVersionError, type DomainEvent, type TransactionScope } from '@waiqi/shared';
+import { parseEnvelope, UnknownEnvelopeVersionError, type DomainEvent, type TransactionScope } from '@wikern/shared';
 
 export interface Queryable {
   query(sql: string, values?: readonly unknown[]): Promise<unknown>;

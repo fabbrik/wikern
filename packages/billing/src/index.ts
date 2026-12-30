@@ -1,5 +1,5 @@
 /**
- * @waiqi/billing — public interface.
+ * @wikern/billing — public interface.
  *
  * Sole writer (AD-9) of: UsageRecord, Subscription.
  *

@@ -7,20 +7,20 @@
 
 ## Context
 
-- HTTP endpoints currently resolve the tenant from `X-Waiqi-Tenant-Id` only when `ALLOW_HEADER_TENANT=true`; `loadConfig` refuses that flag in production. MCP takes `--tenant <uuid>` at launch. Both are explicitly temporary stand-ins and neither surface is safe to expose publicly.
+- HTTP endpoints currently resolve the tenant from `X-wikern-Tenant-Id` only when `ALLOW_HEADER_TENANT=true`; `loadConfig` refuses that flag in production. MCP takes `--tenant <uuid>` at launch. Both are explicitly temporary stand-ins and neither surface is safe to expose publicly.
 - `apps/api/src/controls.ts` marks `auth` and `authorization` as unenforced (owned by planned Story 2.3 / Story 3.2). Every non-public endpoint declares `auth: 'session'` and an authorization rule, but only validation, idempotency, and rate limits are enforced today.
-- `@waiqi/identity` is a placeholder boundary and no identity/credential tables exist in migrations `0001`–`0012`.
-- Request-path credentials (`waiqi_app`) are RLS-constrained and may not bypass tenant isolation (AD-5/AD-6). Resolving a credential therefore needs a tenant context before any row lookup, without creating an unscoped credential table.
+- `@wikern/identity` is a placeholder boundary and no identity/credential tables exist in migrations `0001`–`0012`.
+- Request-path credentials (`wikern_app`) are RLS-constrained and may not bypass tenant isolation (AD-5/AD-6). Resolving a credential therefore needs a tenant context before any row lookup, without creating an unscoped credential table.
 
 ## Proposed decision
 
-Implement authentication in bounded stages, starting with agent API credentials owned by `@waiqi/identity`.
+Implement authentication in bounded stages, starting with agent API credentials owned by `@wikern/identity`.
 
-1. **Identity schema owned by `@waiqi/identity`** (new forward migration, every table tenant-scoped with ENABLE + FORCE RLS and a tenant policy):
+1. **Identity schema owned by `@wikern/identity`** (new forward migration, every table tenant-scoped with ENABLE + FORCE RLS and a tenant policy):
    - `agent` (id, tenant_id, name, created_at) for the acting agent principal.
    - `agent_credential` (id, tenant_id, agent_id, label, token_hash, expires_at, revoked_at, created_at) with unique `(tenant_id, token_hash)`. Only the digest is stored; plaintext is returned once at issuance.
-   - Credential issuance/revocation writes audit entries via `@waiqi/audit` inside the same transaction. Credentials are revocable, not silently deleted.
-2. **Opaque tenant-bound token format:** e.g. `waiqi_v1_<tenant-uuid>_<base64url(32 random bytes)>`. The tenant id is not a secret; it lets the request path open `withTenant(pool, tenantId)` before hashing/looking up the secret. An invalid/unknown/revoked/expired credential always yields the standard `401 unauthenticated` shape with a uniform path (no tenant existence oracle beyond the caller-supplied id).
+   - Credential issuance/revocation writes audit entries via `@wikern/audit` inside the same transaction. Credentials are revocable, not silently deleted.
+2. **Opaque tenant-bound token format:** e.g. `wikern_v1_<tenant-uuid>_<base64url(32 random bytes)>`. The tenant id is not a secret; it lets the request path open `withTenant(pool, tenantId)` before hashing/looking up the secret. An invalid/unknown/revoked/expired credential always yields the standard `401 unauthenticated` shape with a uniform path (no tenant existence oracle beyond the caller-supplied id).
 3. **HTTP authentication flow:** protected routes require `Authorization: Bearer <token>` in production. A valid credential yields a request principal `{ tenantId, actorType: 'agent', actorId, credentialId }`; handlers use that tenant and agent id (wiki writes attribute to the real agent instead of `DEFAULT_AGENT_ID`). A conflicting tenant header is rejected rather than silently trusted. `ALLOW_HEADER_TENANT` remains a development/test-only stand-in, still refused in production.
 4. **Control honesty:** flip `CONTROL_STATUS.auth.enforced` to true only after every non-public route enforces credential resolution through one shared path. Keep `authorization` marked unenforced until effective permissions/scopes are enforced (Story 3.2), or explicitly include credential scopes in the same story if approved.
 5. **Provisioning:** an explicit local/admin CLI issues and revokes credentials (using worker/admin database capability, with audit); no unauthenticated bootstrap endpoint is exposed. Token plaintext is printed once and never logged.
@@ -61,4 +61,4 @@ Implement authentication in bounded stages, starting with agent API credentials 
 ## Validation / follow-up
 
 - Do not implement until this ADR is accepted by a human (Track C).
-- Required once approved: migration RLS checks, `@waiqi/identity` unit tests, API/unit/integration tests for credential lifecycle and cross-tenant denial, production config refusal tests, updated runbooks/docs/CODE_MAP, and full targeted integration plus `pnpm verify`.
+- Required once approved: migration RLS checks, `@wikern/identity` unit tests, API/unit/integration tests for credential lifecycle and cross-tenant denial, production config refusal tests, updated runbooks/docs/CODE_MAP, and full targeted integration plus `pnpm verify`.

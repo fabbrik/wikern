@@ -13,7 +13,7 @@
  *     `DELETE FROM audit_event` elsewhere.
  */
 
-import { RETENTION_FLOOR_DAYS, RetentionFloorError, assertAtOrAboveFloor, audit, withTenant, type UnitOfWork } from '@waiqi/shared';
+import { RETENTION_FLOOR_DAYS, RetentionFloorError, assertAtOrAboveFloor, audit, withTenant, type UnitOfWork } from '@wikern/shared';
 import type { Queryable } from './dispatcher.ts';
 
 export type RetainedRecordType = 'audit_event' | 'retrieval_decision';

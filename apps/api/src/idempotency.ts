@@ -25,7 +25,7 @@
  */
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { withTenant, type PoolLike, type UnitOfWork } from '@waiqi/shared';
+import { withTenant, type PoolLike, type UnitOfWork } from '@wikern/shared';
 import { createHash } from 'node:crypto';
 import { registerEnforcement } from './controls.ts';
 

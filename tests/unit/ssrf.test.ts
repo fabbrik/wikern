@@ -1,7 +1,7 @@
 /**
  * NFR-17 — SSRF at the fetch boundary (Story 1.10).
  *
- * waiqi fetches customer-supplied URLs by design, so "do not fetch attacker
+ * wikern fetches customer-supplied URLs by design, so "do not fetch attacker
  * URLs" is not available as advice. Every test below is a real bypass technique;
  * the encoding and IPv6-mapping cases are the ones that defeat naive blocklists.
  */

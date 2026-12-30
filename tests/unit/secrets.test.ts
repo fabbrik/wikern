@@ -15,7 +15,7 @@ import { SecretError, isRotatable, readSecret, redact, rotationReport } from '..
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'waiqi-secrets-'));
+  dir = mkdtempSync(join(tmpdir(), 'wikern-secrets-'));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -102,10 +102,10 @@ test('rotatability is reported per secret', () => {
 
 test('a connection URI loses its credentials', () => {
   // The most common way a secret leaks is not a breach, it is an error message.
-  const redacted = redact('failed to connect: postgres://waiqi_app:hunter2@postgres:5432/waiqi');
+  const redacted = redact('failed to connect: postgres://wikern_app:hunter2@postgres:5432/wikern');
   assert.ok(!redacted.includes('hunter2'));
-  assert.ok(!redacted.includes('waiqi_app'));
-  assert.match(redacted, /postgres:\/\/\[redacted\]@postgres:5432\/waiqi/, 'the host must survive — it is the useful part');
+  assert.ok(!redacted.includes('wikern_app'));
+  assert.match(redacted, /postgres:\/\/\[redacted\]@postgres:5432\/wikern/, 'the host must survive — it is the useful part');
 });
 
 test('key=value credential pairs are redacted across common spellings', () => {

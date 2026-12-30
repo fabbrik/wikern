@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/app-web",
+  "name": "@wikern/app-web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,7 @@
     "start": "node src/main.ts"
   },
   "dependencies": {
-    "@waiqi/shared": "workspace:*",
+    "@wikern/shared": "workspace:*",
     "pg": "^8.16.3"
   }
 }

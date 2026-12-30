@@ -1,5 +1,5 @@
 /**
- * @waiqi/governance — public interface.
+ * @wikern/governance — public interface.
  *
  * Sole writer (AD-9) of: Review, Approval, Conflict, FreshnessScore, Attestation.
  *

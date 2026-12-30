@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/audit",
+  "name": "@wikern/audit",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@waiqi/shared": "workspace:*"
+    "@wikern/shared": "workspace:*"
   }
 }

@@ -8,8 +8,8 @@
  */
 
 import type pg from 'pg';
-import { withTenant } from '@waiqi/shared';
-import { listSources, sourcesForPage } from '@waiqi/ingestion';
+import { withTenant } from '@wikern/shared';
+import { listSources, sourcesForPage } from '@wikern/ingestion';
 import {
   backlinks,
   listPages,
@@ -17,15 +17,15 @@ import {
   readPage,
   readVersion,
   type PageVersion,
-} from '@waiqi/knowledge';
-import { readReceipt } from '@waiqi/retrieval';
+} from '@wikern/knowledge';
+import { readReceipt } from '@wikern/retrieval';
 import {
   ingestWikiSource,
   queryWiki,
   saveDiscovery,
   updateWikiFromSource,
   type Citation,
-} from '@waiqi/wiki';
+} from '@wikern/wiki';
 import type {
   IngestSourceArgs,
   LimitArgs,

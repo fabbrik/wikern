@@ -29,7 +29,7 @@ Complete HTTP parity with the MCP read helpers by exposing tenant-scoped read/li
 ## Scope
 
 - Add optional `querystring` schema support to `apps/api/src/contract.ts` so validated query parameters and OpenAPI are derived from the contract.
-- Extend `apps/api/src/routes/wiki.ts` with the five read/list endpoints using `@waiqi/knowledge`, `@waiqi/ingestion`, and `@waiqi/retrieval` read helpers inside one `withTenant` unit of work per request.
+- Extend `apps/api/src/routes/wiki.ts` with the five read/list endpoints using `@wikern/knowledge`, `@wikern/ingestion`, and `@wikern/retrieval` read helpers inside one `withTenant` unit of work per request.
 - Unit and integration tests.
 
 ## Out of scope
@@ -42,7 +42,7 @@ Complete HTTP parity with the MCP read helpers by exposing tenant-scoped read/li
 
 - Modules (see `docs/CODE_MAP.md`): API surface, knowledge, ingestion, retrieval, shared contract/controls.
 - Relevant files/interfaces: `apps/api/src/contract.ts`, `apps/api/src/routes/wiki.ts`, `tests/unit/wiki-api.test.ts`, `tests/integration/wiki-api.test.ts`, docs/state.
-- Direct dependencies: `@waiqi/knowledge`, `@waiqi/ingestion`, `@waiqi/retrieval`, `@waiqi/shared`, `@waiqi/wiki` (already allowed).
+- Direct dependencies: `@wikern/knowledge`, `@wikern/ingestion`, `@wikern/retrieval`, `@wikern/shared`, `@wikern/wiki` (already allowed).
 
 ## Architecture constraints
 

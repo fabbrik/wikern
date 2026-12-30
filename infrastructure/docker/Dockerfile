@@ -1,4 +1,4 @@
-# Container image for the waiqi Node services (Story 1.11).
+# Container image for the wikern Node services (Story 1.11).
 #
 # ── Why one Dockerfile for three services ──────────────────────────────────
 #
@@ -88,4 +88,4 @@ ENV NODE_ENV=production
 # exec form via sh -c so APP is expanded; `exec` replaces the shell so the Node
 # process is PID 1 and receives SIGTERM directly. Without it, a graceful
 # shutdown hook never runs and every deploy becomes a hard kill.
-ENTRYPOINT ["sh", "-c", "exec pnpm --filter @waiqi/app-${APP} start"]
+ENTRYPOINT ["sh", "-c", "exec pnpm --filter @wikern/app-${APP} start"]

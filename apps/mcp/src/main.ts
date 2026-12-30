@@ -15,7 +15,7 @@
  */
 
 import pg from 'pg';
-import { assertCannotBypassRls, ConfigError, loadConfig, RlsAssertionError } from '@waiqi/shared';
+import { assertCannotBypassRls, ConfigError, loadConfig, RlsAssertionError } from '@wikern/shared';
 import { createSqlOperations } from './operations.ts';
 import { createMcpServer, runStdioServer } from './protocol.ts';
 

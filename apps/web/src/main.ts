@@ -13,7 +13,7 @@
  * the cache inventory and Story 8.8 asserts over it.
  */
 import pg from 'pg';
-import { loadConfig, ConfigError, assertCannotBypassRls, RlsAssertionError } from '@waiqi/shared';
+import { loadConfig, ConfigError, assertCannotBypassRls, RlsAssertionError } from '@wikern/shared';
 
 try {
   const config = loadConfig('web');

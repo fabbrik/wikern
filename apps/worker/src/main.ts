@@ -11,16 +11,16 @@
  */
 import pg from 'pg';
 import { PgBoss } from 'pg-boss';
-import { loadConfig, ConfigError, newId } from '@waiqi/shared';
-import { dispatchOnce, chainOnce, expireIdempotencyKeys, type Consumer } from '@waiqi/audit';
-import { meterStorageOnce } from '@waiqi/billing';
+import { loadConfig, ConfigError, newId } from '@wikern/shared';
+import { dispatchOnce, chainOnce, expireIdempotencyKeys, type Consumer } from '@wikern/audit';
+import { meterStorageOnce } from '@wikern/billing';
 
 const DISPATCH_INTERVAL_MS = 1_000;
 /** Expiry is cheap and time-based; running it every pass would be pointless churn. */
 const EXPIRY_EVERY_N_PASSES = 300;
 
 /**
- * Consumers register HERE, not inside `@waiqi/audit`.
+ * Consumers register HERE, not inside `@wikern/audit`.
  *
  * AD-10 makes `audit` the only leaf — it imports no domain package. The
  * dispatcher therefore takes its consumers as an argument, and this composition
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   // pg-boss owns and migrates its own schema at startup. That is a second
   // migration authority alongside migrations/ — harmless because the schemas are
   // disjoint, but recorded here so it is not a surprise when someone diffs the
-  // database. It runs as waiqi_worker, which holds CREATE.
+  // database. It runs as wikern_worker, which holds CREATE.
   const boss = new PgBoss({ connectionString, schema: 'pgboss' });
   boss.on('error', (error: unknown) =>
     console.error(JSON.stringify({ msg: 'pg-boss error', error: String(error) })),

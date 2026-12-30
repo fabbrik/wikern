@@ -13,11 +13,11 @@ import pg from 'pg';
 import { withTenant, TENANT_GUC } from '../../packages/shared/src/tenant.ts';
 import { assertCannotBypassRls, RlsAssertionError } from '../../packages/shared/src/rls-assertion.ts';
 
-// Host is the compose service name: integration tests run inside the waiqi
+// Host is the compose service name: integration tests run inside the wikern
 // network. Deliberately NOT read from process.env — the architecture check
 // forbids that outside the config module, and this file is not the exception.
-const APP_URL = 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi';
-const WORKER_URL = 'postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi';
+const APP_URL = 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern';
+const WORKER_URL = 'postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern';
 
 const TENANT_A = '018f3a1c-0000-7000-8000-00000000000a';
 const TENANT_B = '018f3a1c-0000-7000-8000-00000000000b';
@@ -121,7 +121,7 @@ test('the worker still sees every tenant — projection rebuilds depend on it', 
 });
 
 test('FORCE is effective: the table owner is subject to the policy', async () => {
-  // waiqi_worker owns the table (migrations create it) AND holds BYPASSRLS.
+  // wikern_worker owns the table (migrations create it) AND holds BYPASSRLS.
   // BYPASSRLS is the intended single bypass, so it must still see everything —
   // but the catalog must show FORCE is set, so ownership alone is never the route.
   const r = await worker.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(

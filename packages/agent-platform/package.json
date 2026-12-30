@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/agent-platform",
+  "name": "@wikern/agent-platform",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@waiqi/identity": "workspace:*", "@waiqi/shared": "workspace:*"
+    "@wikern/identity": "workspace:*", "@wikern/shared": "workspace:*"
   }
 }

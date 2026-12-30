@@ -3,7 +3,7 @@
  *
  * ── Why this is not generic AppSec boilerplate here ─────────────────────────
  *
- * waiqi fetches customer-supplied URLs **by design**: connectors pull from
+ * wikern fetches customer-supplied URLs **by design**: connectors pull from
  * Confluence, Drive, Slack and GitHub, and webhooks post to customer endpoints.
  * "Do not fetch attacker-controlled URLs" is not available as advice — fetching
  * them is the product. So the control has to be a real allow/deny decision made

@@ -1,23 +1,23 @@
-# waiqi local development environment.
+# wikern local development environment.
 #
 # One command: `pnpm dev` (or `docker compose -f infrastructure/docker/docker-compose.yml up`)
 #
 # AD-6 — TWO Postgres roles, deliberately:
-#   waiqi_app    : request path (api, web). NOT superuser, NOT BYPASSRLS.
-#   waiqi_worker : worker only. Holds the RLS-bypassing capability.
+#   wikern_app    : request path (api, web). NOT superuser, NOT BYPASSRLS.
+#   wikern_worker : worker only. Holds the RLS-bypassing capability.
 # The api and web services do not receive WORKER_DATABASE_URL at all — not
 # merely unused. Story 1.2 adds the startup assertion that proves the
 # request-path pool cannot bypass RLS.
 
-name: waiqi
+name: wikern
 
 services:
   postgres:
     image: pgvector/pgvector:0.8.6-pg18
     environment:
-      POSTGRES_USER: waiqi_owner
-      POSTGRES_PASSWORD: waiqi_dev_only
-      POSTGRES_DB: waiqi
+      POSTGRES_USER: wikern_owner
+      POSTGRES_PASSWORD: wikern_dev_only
+      POSTGRES_DB: wikern
     ports:
       - '5432:5432'
     volumes:
@@ -28,7 +28,7 @@ services:
       - postgres-data:/var/lib/postgresql
       - ../postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U waiqi_owner -d waiqi']
+      test: ['CMD-SHELL', 'pg_isready -U wikern_owner -d wikern']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -50,8 +50,8 @@ services:
     image: minio/minio:RELEASE.2025-04-22T22-12-26Z
     command: ['server', '/data', '--console-address', ':9001']
     environment:
-      MINIO_ROOT_USER: waiqi_dev
-      MINIO_ROOT_PASSWORD: waiqi_dev_only
+      MINIO_ROOT_USER: wikern_dev
+      MINIO_ROOT_PASSWORD: wikern_dev_only
     ports:
       - '9000:9000'
       - '9001:9001'
@@ -73,8 +73,8 @@ services:
       - /bin/sh
       - -c
       - |
-        mc alias set local http://minio:9000 waiqi_dev waiqi_dev_only &&
-        mc mb --ignore-existing local/waiqi-attachments &&
+        mc alias set local http://minio:9000 wikern_dev wikern_dev_only &&
+        mc mb --ignore-existing local/wikern-attachments &&
         echo "bucket ready"
 
   # Installs dependencies ONCE, then exits 0. Without this the app services race
@@ -101,13 +101,13 @@ services:
     environment:
       NODE_ENV: development
       LOG_LEVEL: info
-      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
-      WORKER_DATABASE_URL: postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi
+      DATABASE_URL: postgres://wikern_app:wikern_dev_only@postgres:5432/wikern
+      WORKER_DATABASE_URL: postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern
       VALKEY_URL: redis://valkey:6379
       OBJECT_STORAGE_ENDPOINT: http://minio:9000
-      OBJECT_STORAGE_BUCKET: waiqi-attachments
-      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
-      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+      OBJECT_STORAGE_BUCKET: wikern-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: wikern_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: wikern_dev_only
     volumes:
       - ../..:/repo
     depends_on:
@@ -119,17 +119,17 @@ services:
   api:
     image: node:24-alpine
     working_dir: /repo
-    command: ['sh', '-c', 'corepack enable && pnpm --filter @waiqi/app-api start']
+    command: ['sh', '-c', 'corepack enable && pnpm --filter @wikern/app-api start']
     environment:
       NODE_ENV: development
       LOG_LEVEL: debug
       PORT: '3001'
-      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
+      DATABASE_URL: postgres://wikern_app:wikern_dev_only@postgres:5432/wikern
       VALKEY_URL: redis://valkey:6379
       OBJECT_STORAGE_ENDPOINT: http://minio:9000
-      OBJECT_STORAGE_BUCKET: waiqi-attachments
-      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
-      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+      OBJECT_STORAGE_BUCKET: wikern-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: wikern_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: wikern_dev_only
       # Development only. loadConfig REFUSES to start with this enabled in
       # production — it lets any caller name any tenant. Removed entirely when
       # authentication lands in Story 2.3.
@@ -153,17 +153,17 @@ services:
   web:
     image: node:24-alpine
     working_dir: /repo
-    command: ['sh', '-c', 'corepack enable && pnpm --filter @waiqi/app-web start']
+    command: ['sh', '-c', 'corepack enable && pnpm --filter @wikern/app-web start']
     environment:
       NODE_ENV: development
       LOG_LEVEL: debug
       PORT: '3000'
-      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
+      DATABASE_URL: postgres://wikern_app:wikern_dev_only@postgres:5432/wikern
       VALKEY_URL: redis://valkey:6379
       OBJECT_STORAGE_ENDPOINT: http://minio:9000
-      OBJECT_STORAGE_BUCKET: waiqi-attachments
-      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
-      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+      OBJECT_STORAGE_BUCKET: wikern-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: wikern_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: wikern_dev_only
     ports:
       - '3000:3000'
     volumes:
@@ -190,17 +190,17 @@ services:
     command:
       - sh
       - -c
-      - 'corepack enable && pnpm --filter @waiqi/app-worker start'
+      - 'corepack enable && pnpm --filter @wikern/app-worker start'
     environment:
       NODE_ENV: development
       LOG_LEVEL: debug
-      DATABASE_URL: postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi
-      WORKER_DATABASE_URL: postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi
+      DATABASE_URL: postgres://wikern_app:wikern_dev_only@postgres:5432/wikern
+      WORKER_DATABASE_URL: postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern
       VALKEY_URL: redis://valkey:6379
       OBJECT_STORAGE_ENDPOINT: http://minio:9000
-      OBJECT_STORAGE_BUCKET: waiqi-attachments
-      OBJECT_STORAGE_ACCESS_KEY_ID: waiqi_dev
-      OBJECT_STORAGE_SECRET_ACCESS_KEY: waiqi_dev_only
+      OBJECT_STORAGE_BUCKET: wikern-attachments
+      OBJECT_STORAGE_ACCESS_KEY_ID: wikern_dev
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: wikern_dev_only
     volumes:
       - ../..:/repo
     depends_on:

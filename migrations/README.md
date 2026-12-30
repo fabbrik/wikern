@@ -14,8 +14,8 @@ Forward-only. Applied by `pnpm db:migrate`, and automatically on `worker` start.
    `ENABLE ROW LEVEL SECURITY`, `FORCE ROW LEVEL SECURITY`, and a policy.
    `pnpm check:architecture` fails the build if any of the four is missing —
    the convention is enforced, not documented (AD-5).
-4. **Run as the worker role.** Migrations execute as `waiqi_worker`, which holds
-   `BYPASSRLS` and `CREATE`. `waiqi_app` deliberately has neither.
+4. **Run as the worker role.** Migrations execute as `wikern_worker`, which holds
+   `BYPASSRLS` and `CREATE`. `wikern_app` deliberately has neither.
 
 ## Compensating migration example
 

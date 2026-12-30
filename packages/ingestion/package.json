@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/ingestion",
+  "name": "@wikern/ingestion",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@waiqi/knowledge": "workspace:*", "@waiqi/shared": "workspace:*"
+    "@wikern/knowledge": "workspace:*", "@wikern/shared": "workspace:*"
   }
 }

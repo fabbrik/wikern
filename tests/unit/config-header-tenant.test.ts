@@ -11,7 +11,7 @@ import { loadConfig, ConfigError } from '../../packages/shared/src/config.ts';
 
 const base = {
   LOG_LEVEL: 'error',
-  DATABASE_URL: 'postgres://waiqi_app:pw@localhost:5432/waiqi',
+  DATABASE_URL: 'postgres://wikern_app:pw@localhost:5432/wikern',
   VALKEY_URL: 'redis://localhost:6379',
   OBJECT_STORAGE_ENDPOINT: 'http://localhost:9000',
   OBJECT_STORAGE_BUCKET: 'b',

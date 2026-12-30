@@ -1,7 +1,7 @@
 /**
  * HTTP surface for the framework-neutral wiki loop.
  *
- * Every handler delegates to `@waiqi/wiki` inside one tenant-scoped unit of
+ * Every handler delegates to `@wikern/wiki` inside one tenant-scoped unit of
  * work: the API owns transport and contract concerns (validation, idempotency,
  * rate limits, error shape) but never writes domain tables directly. The domain
  * modules emit their own audit events and preserve append-only history and
@@ -11,14 +11,14 @@
 import { Type } from '@sinclair/typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
-import { withTenant, type UnitOfWork } from '@waiqi/shared';
+import { withTenant, type UnitOfWork } from '@wikern/shared';
 import {
   InvalidSourceError,
   SourceNotFoundError,
   listSources,
   sourcesForPage,
   type SourceSummary,
-} from '@waiqi/ingestion';
+} from '@wikern/ingestion';
 import {
   InvalidPageError,
   MAX_LINK_DEPTH,
@@ -38,13 +38,13 @@ import {
   type PageSummary,
   type PageVersion,
   type ReachablePage,
-} from '@waiqi/knowledge';
+} from '@wikern/knowledge';
 import {
   ReceiptNotFoundError,
   readReceipt,
   type ReceiptHit,
   type RetrievalReceipt,
-} from '@waiqi/retrieval';
+} from '@wikern/retrieval';
 import {
   InvalidWikiInputError,
   ingestWikiSource,
@@ -52,7 +52,7 @@ import {
   saveDiscovery,
   updateWikiFromSource,
   type Citation,
-} from '@waiqi/wiki';
+} from '@wikern/wiki';
 import { API_PREFIX, ErrorSchema, replyNotFound } from '../server.ts';
 import { defineEndpoint, registerEndpoint } from '../contract.ts';
 import { resolveTenant } from '../tenant-context.ts';

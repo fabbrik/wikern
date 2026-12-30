@@ -9,9 +9,9 @@ import pg from 'pg';
 import { withTenant, audit, newId } from '../../packages/shared/src/index.ts';
 import { chainOnce, verifyChain, hashContent } from '../../packages/audit/src/index.ts';
 
-const APP_URL = 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi';
-const WORKER_URL = 'postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi';
-const OWNER_URL = 'postgres://waiqi_owner:waiqi_dev_only@postgres:5432/waiqi';
+const APP_URL = 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern';
+const WORKER_URL = 'postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern';
+const OWNER_URL = 'postgres://wikern_owner:wikern_dev_only@postgres:5432/wikern';
 
 const TENANT_A = '018f3a1c-0000-7000-8000-0000000004aa';
 const TENANT_B = '018f3a1c-0000-7000-8000-0000000004bb';
@@ -211,11 +211,11 @@ test('AC1: DELETE on audit_event is refused', async () => {
 });
 
 test('AC1 layer 1: privileges are revoked even from the table OWNER', async () => {
-  // waiqi_worker owns audit_event. Ownership alone would normally carry full
+  // wikern_worker owns audit_event. Ownership alone would normally carry full
   // privileges, so the revoke is what stops the first, easiest mutation attempt.
   const priv = await worker.query<{ can_update: boolean; can_delete: boolean }>(
-    `SELECT has_table_privilege('waiqi_worker', 'audit_event', 'UPDATE') AS can_update,
-            has_table_privilege('waiqi_worker', 'audit_event', 'DELETE') AS can_delete;`,
+    `SELECT has_table_privilege('wikern_worker', 'audit_event', 'UPDATE') AS can_update,
+            has_table_privilege('wikern_worker', 'audit_event', 'DELETE') AS can_delete;`,
   );
   assert.equal(priv.rows[0]?.can_update, false);
   assert.equal(priv.rows[0]?.can_delete, false);
@@ -228,7 +228,7 @@ test('AC1 layer 2: the trigger fires even if privileges are restored', async () 
   await record(TENANT_A, 'a.one', TENANT_A);
   await chainOnce(worker, newId);
 
-  await owner.query('GRANT UPDATE, DELETE ON audit_event TO waiqi_worker;');
+  await owner.query('GRANT UPDATE, DELETE ON audit_event TO wikern_worker;');
   try {
     await assert.rejects(
       () => worker.query(`UPDATE audit_event SET action = 'tampered' WHERE tenant_id = $1;`, [TENANT_A]),
@@ -239,7 +239,7 @@ test('AC1 layer 2: the trigger fires even if privileges are restored', async () 
       /append-only \(AD-18\)/,
     );
   } finally {
-    await owner.query('REVOKE UPDATE, DELETE ON audit_event FROM waiqi_worker;');
+    await owner.query('REVOKE UPDATE, DELETE ON audit_event FROM wikern_worker;');
   }
 });
 

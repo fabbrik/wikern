@@ -1,5 +1,5 @@
 /**
- * @waiqi/notification — public interface.
+ * @wikern/notification — public interface.
  *
  * Sole writer (AD-9) of: Notification.
  *

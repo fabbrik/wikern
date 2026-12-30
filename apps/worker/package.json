@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/app-worker",
+  "name": "@wikern/app-worker",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,13 +7,13 @@
     "start": "node src/main.ts"
   },
   "dependencies": {
-    "@waiqi/audit": "workspace:*",
-    "@waiqi/ingestion": "workspace:*",
-    "@waiqi/index": "workspace:*",
-    "@waiqi/notification": "workspace:*",
-    "@waiqi/shared": "workspace:*",
+    "@wikern/audit": "workspace:*",
+    "@wikern/ingestion": "workspace:*",
+    "@wikern/index": "workspace:*",
+    "@wikern/notification": "workspace:*",
+    "@wikern/shared": "workspace:*",
     "pg": "^8.16.3",
     "pg-boss": "^12.27.0",
-    "@waiqi/billing": "workspace:*"
+    "@wikern/billing": "workspace:*"
   }
 }

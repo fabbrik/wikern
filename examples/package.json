@@ -1,5 +1,5 @@
 {
-  "name": "@waiqi/examples",
+  "name": "@wikern/examples",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "@langchain/core": "1.5.7",
     "@langchain/langgraph": "1.8.2",
     "@langchain/mcp-adapters": "2.0.3",
-    "@waiqi/shared": "workspace:*",
+    "@wikern/shared": "workspace:*",
     "pg": "^8.16.3"
   },
   "devDependencies": {

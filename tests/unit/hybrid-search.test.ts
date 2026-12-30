@@ -11,9 +11,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { search, RRF_K, EMBEDDING_DIMENSIONS, toVectorLiteral, EmbeddingDimensionError } from '@waiqi/retrieval';
-import type { Embedder } from '@waiqi/retrieval';
-import type { UnitOfWork } from '@waiqi/shared';
+import { search, RRF_K, EMBEDDING_DIMENSIONS, toVectorLiteral, EmbeddingDimensionError } from '@wikern/retrieval';
+import type { Embedder } from '@wikern/retrieval';
+import type { UnitOfWork } from '@wikern/shared';
 
 interface Row {
   page_id: string;

@@ -12,8 +12,8 @@
  * anyway (see the immutability trigger in 0010).
  */
 
-import { hashContent } from '@waiqi/audit';
-import { newId, type UnitOfWork } from '@waiqi/shared';
+import { hashContent } from '@wikern/audit';
+import { newId, type UnitOfWork } from '@wikern/shared';
 import { InvalidPageError, PageNotFoundError, SlugConflictError, StaleEditError } from './errors.ts';
 
 /** Who wrote a version. Agents are first-class authors, not a special case. */

@@ -1,7 +1,7 @@
 /**
  * Usage metering (FR-156) — Story 1.9.
  *
- * `@waiqi/billing` is the sole writer of UsageRecord (AD-9), and is a leaf in
+ * `@wikern/billing` is the sole writer of UsageRecord (AD-9), and is a leaf in
  * the AD-10 write graph: nothing downstream depends on it. That matters
  * operationally as much as architecturally — a metering failure cannot
  * propagate into a product failure, which is what the billing-service-fails
@@ -25,7 +25,7 @@
  * metric, so passing the wrong one is not possible.
  */
 
-import type { UnitOfWork } from '@waiqi/shared';
+import type { UnitOfWork } from '@wikern/shared';
 
 export const COUNTER_METRICS = ['queries', 'retrievals', 'tokens_input', 'tokens_output'] as const;
 export const GAUGE_METRICS = ['storage_bytes'] as const;

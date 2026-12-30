@@ -3,7 +3,7 @@
  *
  * Kept separate from transport and from SQL so the protocol surface can be
  * tested with a fake operations object. Every tool is a thin wrapper over the
- * framework-neutral @waiqi/wiki loop or a read helper from a domain module.
+ * framework-neutral @wikern/wiki loop or a read helper from a domain module.
  */
 
 export class ToolInputError extends Error {

@@ -1,5 +1,5 @@
 /**
- * @waiqi/wiki — the framework-neutral wiki loop.
+ * @wikern/wiki — the framework-neutral wiki loop.
  *
  * This package owns no entities and no tables. It composes the domain modules
  * into the operations an agent surface needs:

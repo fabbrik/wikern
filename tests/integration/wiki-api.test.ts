@@ -18,8 +18,8 @@ import { IDEMPOTENCY_HEADER } from '../../apps/api/src/idempotency.ts';
 import { MemoryRateLimitStore, setRateLimitStore } from '../../apps/api/src/rate-limit.ts';
 import { loadConfig } from '../../packages/shared/src/index.ts';
 
-const APP_URL = 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi';
-const WORKER_URL = 'postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi';
+const APP_URL = 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern';
+const WORKER_URL = 'postgres://wikern_worker:wikern_dev_only@postgres:5432/wikern';
 
 const TENANT_A = '018f3a1c-0000-7000-8000-0000000013aa';
 const TENANT_B = '018f3a1c-0000-7000-8000-0000000013bb';
@@ -32,9 +32,9 @@ const env = {
   DATABASE_URL: APP_URL,
   VALKEY_URL: 'redis://valkey:6379',
   OBJECT_STORAGE_ENDPOINT: 'http://minio:9000',
-  OBJECT_STORAGE_BUCKET: 'waiqi-attachments',
-  OBJECT_STORAGE_ACCESS_KEY_ID: 'waiqi_dev',
-  OBJECT_STORAGE_SECRET_ACCESS_KEY: 'waiqi_dev_only',
+  OBJECT_STORAGE_BUCKET: 'wikern-attachments',
+  OBJECT_STORAGE_ACCESS_KEY_ID: 'wikern_dev',
+  OBJECT_STORAGE_SECRET_ACCESS_KEY: 'wikern_dev_only',
   PORT: '3001',
   ALLOW_HEADER_TENANT: 'true',
 };

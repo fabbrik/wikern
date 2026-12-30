@@ -27,7 +27,7 @@
 
 import { readdir } from 'node:fs/promises';
 import type pg from 'pg';
-import { dependencyFailures } from '@waiqi/shared';
+import { dependencyFailures } from '@wikern/shared';
 
 export type DependencyState = 'ok' | 'degraded' | 'unavailable';
 

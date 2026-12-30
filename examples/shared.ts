@@ -13,7 +13,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { loadConfig, newId, withTenant, type Config } from '@waiqi/shared';
+import { loadConfig, newId, withTenant, type Config } from '@wikern/shared';
 
 export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const MCP_ENTRY = join(REPO_ROOT, 'apps/mcp/src/main.ts');

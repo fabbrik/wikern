@@ -24,7 +24,7 @@ export class RlsAssertionError extends Error {
       `Row-level security could not be confirmed for the request path — refusing to start.\n` +
         problems.map((p) => `  - ${p}`).join('\n') +
         `\n\nAD-6 requires the RLS-bypassing credential to be unreachable from request paths.\n` +
-        `The request path must use waiqi_app (NOBYPASSRLS, not superuser), never waiqi_worker.`,
+        `The request path must use wikern_app (NOBYPASSRLS, not superuser), never wikern_worker.`,
     );
     this.name = 'RlsAssertionError';
     this.problems = problems;

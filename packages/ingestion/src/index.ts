@@ -1,5 +1,5 @@
 /**
- * @waiqi/ingestion — public interface.
+ * @wikern/ingestion — public interface.
  *
  * Sole writer (AD-9) of: source, source_page.
  *
@@ -9,7 +9,7 @@
  * The source store preserves raw documents by value and records which page
  * versions were derived from them. It does not synthesize wiki content itself:
  * that belongs to the agent platform's synthesis seam and the wiki loop that
- * applies the result through @waiqi/knowledge.
+ * applies the result through @wikern/knowledge.
  */
 export {
   ingestSource,

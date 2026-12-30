@@ -14,7 +14,7 @@ import pg from 'pg';
 // class, and `new Valkey(...)` fails to typecheck. The package re-exports the
 // same constructor as `Valkey`, which carries both the value and its type.
 import { Valkey } from 'iovalkey';
-import { loadConfig, ConfigError, assertCannotBypassRls, RlsAssertionError } from '@waiqi/shared';
+import { loadConfig, ConfigError, assertCannotBypassRls, RlsAssertionError } from '@wikern/shared';
 import { buildServer } from './server.ts';
 import { checkLiveness, checkReadiness } from './health.ts';
 import { registerOrganizationRoutes } from './routes/organizations.ts';

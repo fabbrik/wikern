@@ -15,14 +15,14 @@ export interface ErrorShape {
   readonly retryable: boolean;
 }
 
-export class WaiqiError extends Error implements ErrorShape {
+export class wikernError extends Error implements ErrorShape {
   readonly code: string;
   readonly correlationId: string;
   readonly retryable: boolean;
 
   constructor(code: string, correlationId: string, retryable = false, message?: string) {
     super(message ?? code);
-    this.name = 'WaiqiError';
+    this.name = 'wikernError';
     this.code = code;
     this.correlationId = correlationId;
     this.retryable = retryable;

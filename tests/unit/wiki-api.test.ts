@@ -30,12 +30,12 @@ const TENANT = '018f3a1c-0000-7000-8000-0000000200aa';
 const env = {
   NODE_ENV: 'test',
   LOG_LEVEL: 'error',
-  DATABASE_URL: 'postgres://waiqi_app:waiqi_dev_only@postgres:5432/waiqi',
+  DATABASE_URL: 'postgres://wikern_app:wikern_dev_only@postgres:5432/wikern',
   VALKEY_URL: 'redis://valkey:6379',
   OBJECT_STORAGE_ENDPOINT: 'http://minio:9000',
-  OBJECT_STORAGE_BUCKET: 'waiqi-attachments',
-  OBJECT_STORAGE_ACCESS_KEY_ID: 'waiqi_dev',
-  OBJECT_STORAGE_SECRET_ACCESS_KEY: 'waiqi_dev_only',
+  OBJECT_STORAGE_BUCKET: 'wikern-attachments',
+  OBJECT_STORAGE_ACCESS_KEY_ID: 'wikern_dev',
+  OBJECT_STORAGE_SECRET_ACCESS_KEY: 'wikern_dev_only',
   PORT: '3001',
   ALLOW_HEADER_TENANT: 'true',
 };
