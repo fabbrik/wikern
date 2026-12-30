@@ -78,7 +78,17 @@ The Fastify API exposes the same loop at `POST /api/v1/wiki/...`:
 | `/wiki/query` | `{ query, limit? }` | Version-pinned citations and a persisted `receiptId` |
 | `/wiki/discoveries` | `{ slug, title, body, expectedVersionId? }` | Versioned page result |
 
-Every endpoint requires an `Idempotency-Key` header and validates input through the endpoint contract (also published at `GET /api/v1/openapi.json`). Replays return the original status/body; reuse with different content returns `409 idempotency_key_reuse`. Errors use `{ code, correlationId, retryable }`. In local development the tenant comes from the gated tenant header stand-in (`ALLOW_HEADER_TENANT`); authentication is still incomplete, so do not expose the API publicly.
+Read/list parity with the MCP read helpers:
+
+| Endpoint | Result |
+|---|---|
+| `GET /wiki/pages?limit=` | Current page summaries, most recently updated first |
+| `GET /wiki/pages/:slug` | Current page with contributing source summaries, outbound links, and backlinks |
+| `GET /wiki/versions/:versionId` | One exact immutable page version |
+| `GET /wiki/sources?limit=` | Source summaries without content bodies, newest first |
+| `GET /wiki/receipts/:receiptId` | A stored retrieval receipt with its ordered hits |
+
+The four loop endpoints require an `Idempotency-Key` header; reads are naturally idempotent and do not. Every route validates input through the endpoint contract (also published at `GET /api/v1/openapi.json`). Replays return the original status/body; reuse with different content returns `409 idempotency_key_reuse`. Errors use `{ code, correlationId, retryable }`, with missing or other-tenant resources returning the same padded `404 not_found`. In local development the tenant comes from the gated tenant header stand-in (`ALLOW_HEADER_TENANT`); authentication is still incomplete, so do not expose the API publicly.
 
 The project was previously called `waiqi`. Internal `@waiqi/*` package names and database identifiers remain unchanged in this initial source publication to preserve compatibility.
 

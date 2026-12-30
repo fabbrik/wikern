@@ -53,6 +53,7 @@ export interface EndpointContract<TRequestBody extends TSchema | undefined = und
   readonly auth: AuthMode;
   readonly authorization: AuthorizationRule;
   readonly params?: TSchema;
+  readonly querystring?: TSchema;
   readonly body?: TRequestBody;
   /** Response schema per status code. */
   readonly response: Readonly<Record<number, TSchema>>;
@@ -97,6 +98,7 @@ export function registerEndpoint<T extends TSchema | undefined = undefined>(
     response: contract.response,
   };
   if (contract.params !== undefined) schema['params'] = contract.params;
+  if (contract.querystring !== undefined) schema['querystring'] = contract.querystring;
   if (contract.body !== undefined) schema['body'] = contract.body;
 
   // Attaching the schema IS the validation enforcement, so the claim is

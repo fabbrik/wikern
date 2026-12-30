@@ -3,10 +3,10 @@
 ## Snapshot
 
 - **Repo:** `/Volumes/AI/dev/wikern`, branch `main`.
-- **Last committed baseline:** HTTP wiki API slice (after `1a9d112 Record framework installation state`; framework commits `1d96761`, `1a9d112`; feature baseline `4ba7d64`).
+- **Last committed baseline:** STORY-0001 HTTP wiki loop API `9e53526 Expose wiki loop through HTTP API` (prior: `1a9d112`, `1d96761`; feature baseline `4ba7d64`).
 - **Framework installation:** completed and committed locally; nothing pushed.
-- **Latest feature slice (committed locally, not pushed):** STORY-0001 HTTP wiki loop endpoints in `apps/api/src/routes/wiki.ts` (`POST /api/v1/wiki/{sources,sources/:sourceId/update,query,discoveries}`), wired in `main.ts` with deliberate API edges to `wiki`/`ingestion`.
-- **Current capabilities:** wiki loop + stdio MCP server + HTTP wiki loop endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
+- **Latest feature slice (committed locally, not pushed):** STORY-0002 HTTP wiki read/list endpoints in `apps/api/src/routes/wiki.ts` (`GET /api/v1/wiki/{pages,pages/:slug,versions/:versionId,sources,receipts/:receiptId}`) with optional contract `querystring` schema support.
+- **Current capabilities:** wiki loop + stdio MCP server + HTTP wiki loop and read/list endpoints + deterministic source provenance/retrieval receipts + examples (LangGraph/Google ADK); preview limits unchanged (no bundled LLM/embedding provider, incomplete auth, web is config check only).
 
 ## Decisions made (2026-12-29 framework install)
 
@@ -33,13 +33,28 @@
 
 - Targeted unit: `node --test tests/unit/wiki-api.test.ts` — 5 passed, 0 failed (OpenAPI coverage, schema validation/error shape, auth gate, required key, malformed key).
 - Targeted integration via Compose network: `tests/integration/wiki-api.test.ts` — 2 passed, 0 failed (full loop, idempotent replay/reuse, stale edit, provenance, receipt, outbox audit actions, cross-tenant isolation).
-- `pnpm verify` — architecture check passed, typecheck passed, 220 unit tests passed (0 failed).
+- (STORY-0001) `pnpm verify` — architecture check passed, typecheck passed, 220 unit tests passed (0 failed).
+- (STORY-0002) `pnpm verify` — architecture check passed, typecheck passed, 224 unit tests passed (0 failed).
+- Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image (documented environment constraint).
+
+## Decisions made (2026-12-29 STORY-0002 HTTP wiki reads)
+
+- Added optional `querystring` schema support to `EndpointContract`/`registerEndpoint` so query validation and OpenAPI query parameters stay contract-derived (no new control gaps; Fastify schema validation already wired).
+- Read/list routes use `idempotency: 'natural'`, read rate bucket cost 1, and `auditBehavior: 'none'`; they run inside one `withTenant` unit of work and delegate to `@waiqi/knowledge`/`@waiqi/ingestion`/`@waiqi/retrieval` read helpers without SQL or writes in the API.
+- `ReceiptNotFoundError` added to the shared 404 `not_found` mapping; missing and cross-tenant resources remain indistinguishable (padded by server hook).
+- No new package edges, migrations, or env vars.
+
+## Validation (STORY-0002)
+
+- Targeted unit: `node --test tests/unit/wiki-api.test.ts` — 9 passed, 0 failed.
+- Targeted integration via Compose network: `tests/integration/wiki-api.test.ts` — 3 passed, 0 failed.
+- `pnpm verify` — architecture check passed, typecheck passed, 224 unit tests passed (0 failed).
 - Full `pnpm test:integration` not run: Compose stack blocked by unavailable `minio/mc` image (documented environment constraint).
 
 ## Remaining work / known gaps
 
 - Standalone full PRD and historical standalone ADRs were absent from snapshot; docs summarize repository evidence and flag that limitation.
-- STORY-0001 is committed locally; push requires explicit approval.
+- STORY-0001 and STORY-0002 slices are committed locally; push requires explicit approval.
 - Existing product gaps remain as documented in README/docs/PRD (auth, LLM synthesis, embeddings, UI, framework adapters, maintenance workflows, HTTP read/list endpoints).
 
 ## Blockers
@@ -48,4 +63,4 @@
 
 ## Next action
 
-Next development slice: choose from auth/local tenant hardening, HTTP read/list endpoints, or stale/conflict detection per product priority. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.
+Next development slice: choose from auth/local tenant hardening, HTTP page history/graph traversal, shared idempotency-helper hardening, or stale/conflict detection per product priority. Run targeted checks then `pnpm verify` plus relevant integration tests; update state/metrics/review after each slice.

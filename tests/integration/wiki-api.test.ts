@@ -23,6 +23,7 @@ const WORKER_URL = 'postgres://waiqi_worker:waiqi_dev_only@postgres:5432/waiqi';
 
 const TENANT_A = '018f3a1c-0000-7000-8000-0000000013aa';
 const TENANT_B = '018f3a1c-0000-7000-8000-0000000013bb';
+const TENANT_C = '018f3a1c-0000-7000-8000-0000000013cc';
 const ABSENT = '018f3a1c-0000-7000-8000-0000000013ff';
 
 const env = {
@@ -63,6 +64,17 @@ async function post(
   });
 }
 
+async function get(
+  path: string,
+  tenant?: string,
+): Promise<Awaited<ReturnType<FastifyInstance['inject']>>> {
+  return app.inject({
+    method: 'GET',
+    url: `${API_PREFIX}${path}`,
+    headers: tenant === undefined ? {} : headers(tenant),
+  });
+}
+
 function assertErrorShape(
   body: unknown,
   expectedCode: string,
@@ -76,7 +88,7 @@ function assertErrorShape(
 }
 
 async function cleanup(): Promise<void> {
-  for (const tenant of [TENANT_A, TENANT_B]) {
+  for (const tenant of [TENANT_A, TENANT_B, TENANT_C]) {
     await worker.query('DELETE FROM outbox WHERE tenant_id = $1;', [tenant]);
     await worker.query('DELETE FROM idempotency_key WHERE tenant_id = $1;', [tenant]);
     await worker.query('DELETE FROM organizations WHERE tenant_id = $1;', [tenant]);
@@ -90,8 +102,9 @@ before(async () => {
   await worker.connect();
   await cleanup();
   await worker.query(
-    `INSERT INTO organizations (id, tenant_id, name) VALUES ($1, $1, 'HTTP A'), ($2, $2, 'HTTP B');`,
-    [TENANT_A, TENANT_B],
+    `INSERT INTO organizations (id, tenant_id, name)
+     VALUES ($1, $1, 'HTTP A'), ($2, $2, 'HTTP B'), ($3, $3, 'HTTP C');`,
+    [TENANT_A, TENANT_B, TENANT_C],
   );
 
   app = await buildServer(loadConfig('api', env));
@@ -429,4 +442,330 @@ test('HTTP wiki API enforces payload conflicts and tenant isolation', async () =
   const sameSlugBody = sameSlugB.json() as { page: { versionId: string; versionNumber: number } };
   assert.notEqual(sameSlugBody.page.versionId, pageA.versionId);
   assert.equal(sameSlugBody.page.versionNumber, 1);
+});
+
+test('HTTP wiki reads: pages, versions, sources, receipts, provenance, and isolation', async () => {
+  const key = (name: string): string => `http-read-${name}`;
+
+  // Seed a link target, then derive a page from two sources so it has two
+  // immutable versions, two provenance edges, and an outbound link.
+  const target = await post('/wiki/discoveries', TENANT_C, key('target-v1'), {
+    slug: 'read-target',
+    title: 'Read Target',
+    body: 'Target page for backlink checks.',
+  });
+  assert.equal(target.statusCode, 201);
+  const targetBody = target.json() as { page: { pageId: string; versionId: string } };
+
+  const source1 = await post('/wiki/sources', TENANT_C, key('source-1'), {
+    title: 'Read Deployment Guide',
+    content: 'Use `pnpm deploy` and see [[read-target]] for recovery.',
+    uri: 'https://example.test/read-deploy',
+  });
+  assert.equal(source1.statusCode, 201);
+  const source1Id = (source1.json() as { source: { id: string } }).source.id;
+
+  const applied1 = await post(`/wiki/sources/${source1Id}/update`, TENANT_C, key('apply-1'), {
+    slug: 'read-deployment-guide',
+  });
+  assert.equal(applied1.statusCode, 201);
+  const applied1Body = applied1.json() as {
+    page: { pageId: string; versionId: string; versionNumber: number; parentVersionId: string | null };
+  };
+  const version1Id = applied1Body.page.versionId;
+  assert.equal(applied1Body.page.versionNumber, 1);
+  assert.equal(applied1Body.page.parentVersionId, null);
+
+  const source2 = await post('/wiki/sources', TENANT_C, key('source-2'), {
+    title: 'Read Deployment Guide',
+    content: 'Blue-green rollout notes with [[read-target]] for rollback.',
+  });
+  assert.equal(source2.statusCode, 201);
+  const source2Id = (source2.json() as { source: { id: string } }).source.id;
+
+  const applied2 = await post(`/wiki/sources/${source2Id}/update`, TENANT_C, key('apply-2'), {
+    slug: 'read-deployment-guide',
+  });
+  assert.equal(applied2.statusCode, 200);
+  const applied2Body = applied2.json() as {
+    page: { pageId: string; versionId: string; versionNumber: number; parentVersionId: string | null };
+  };
+  const version2Id = applied2Body.page.versionId;
+  assert.equal(applied2Body.page.versionNumber, 2);
+  assert.equal(applied2Body.page.parentVersionId, version1Id);
+
+  // Page list: summaries only, limit respected, no Idempotency-Key required.
+  const pageList = await get('/wiki/pages?limit=2', TENANT_C);
+  assert.equal(pageList.statusCode, 200);
+  const pageListBody = pageList.json() as {
+    pages: Array<{
+      pageId: string;
+      slug: string;
+      versionId: string;
+      versionNumber: number;
+      title: string;
+      updatedAt: string;
+    }>;
+  };
+  assert.equal(pageListBody.pages.length, 2);
+  assert.deepEqual(
+    pageListBody.pages.map((p) => p.slug).sort(),
+    ['read-deployment-guide', 'read-target'],
+  );
+  const listedGuide = pageListBody.pages.find((p) => p.slug === 'read-deployment-guide');
+  assert.ok(listedGuide !== undefined);
+  assert.equal(listedGuide.versionId, version2Id);
+  assert.equal(listedGuide.versionNumber, 2);
+  assert.ok(!('body' in listedGuide), 'page summaries must not include bodies');
+  assert.ok(!Number.isNaN(Date.parse(listedGuide.updatedAt)));
+
+  const limitedPages = await get('/wiki/pages?limit=1', TENANT_C);
+  assert.equal(limitedPages.statusCode, 200);
+  assert.equal((limitedPages.json() as { pages: unknown[] }).pages.length, 1);
+
+  // Current page detail: sources/link/backlink summaries and no source bodies.
+  const guide = await get('/wiki/pages/read-deployment-guide', TENANT_C);
+  assert.equal(guide.statusCode, 200);
+  const guideBody = guide.json() as {
+    pageId: string;
+    slug: string;
+    versionId: string;
+    versionNumber: number;
+    title: string;
+    body: string;
+    contentDigest: string;
+    parentVersionId: string | null;
+    authorType: string;
+    authorId: string;
+    createdAt: string;
+    sources: Array<{
+      id: string;
+      title: string;
+      contentType: string;
+      uri: string | null;
+      contentDigest: string;
+      createdAt: string;
+    }>;
+    links: Array<{ toSlug: string; relation: string; createdAt: string }>;
+    backlinks: unknown[];
+  };
+  assert.equal(guideBody.pageId, applied1Body.page.pageId);
+  assert.equal(guideBody.slug, 'read-deployment-guide');
+  assert.equal(guideBody.versionId, version2Id);
+  assert.equal(guideBody.versionNumber, 2);
+  assert.equal(guideBody.parentVersionId, version1Id);
+  assert.equal(guideBody.authorType, 'agent');
+  assert.match(guideBody.body, /Blue-green rollout notes/);
+  assert.match(guideBody.contentDigest, /^[0-9a-f]{64}$/);
+  assert.deepEqual(
+    guideBody.sources.map((s) => s.id).sort(),
+    [source1Id, source2Id].sort(),
+  );
+  for (const source of guideBody.sources) {
+    assert.ok(!('content' in source), 'source summaries in page detail must not include bodies');
+    assert.match(source.contentDigest, /^[0-9a-f]{64}$/);
+    assert.ok(!Number.isNaN(Date.parse(source.createdAt)));
+  }
+  assert.equal(guideBody.links.length, 1);
+  assert.equal(guideBody.links[0]?.toSlug, 'read-target');
+  assert.equal(guideBody.links[0]?.relation, 'related');
+  assert.ok(!Number.isNaN(Date.parse(guideBody.links[0]?.createdAt ?? '')));
+  assert.deepEqual(guideBody.backlinks, []);
+
+  // Backlinks appear on the target page and point at the current guide version.
+  const targetPage = await get('/wiki/pages/read-target', TENANT_C);
+  assert.equal(targetPage.statusCode, 200);
+  const targetDetail = targetPage.json() as {
+    pageId: string;
+    versionId: string;
+    sources: unknown[];
+    links: unknown[];
+    backlinks: Array<{
+      fromPageId: string;
+      fromSlug: string;
+      fromVersionId: string;
+      fromVersionNumber: number;
+      relation: string;
+      isCurrent: boolean;
+    }>;
+  };
+  assert.equal(targetDetail.pageId, targetBody.page.pageId);
+  assert.equal(targetDetail.versionId, targetBody.page.versionId);
+  assert.deepEqual(targetDetail.sources, []);
+  assert.deepEqual(targetDetail.links, []);
+  assert.equal(targetDetail.backlinks.length, 2);
+  assert.deepEqual(targetDetail.backlinks, [
+    {
+      fromPageId: applied1Body.page.pageId,
+      fromSlug: 'read-deployment-guide',
+      fromVersionId: version2Id,
+      fromVersionNumber: 2,
+      relation: 'related',
+      isCurrent: true,
+    },
+    {
+      fromPageId: applied1Body.page.pageId,
+      fromSlug: 'read-deployment-guide',
+      fromVersionId: version1Id,
+      fromVersionNumber: 1,
+      relation: 'related',
+      isCurrent: false,
+    },
+  ]);
+
+  // Exact version reads remain pinned to their original content.
+  const v1 = await get(`/wiki/versions/${version1Id}`, TENANT_C);
+  assert.equal(v1.statusCode, 200);
+  const v1Body = v1.json() as {
+    versionId: string;
+    versionNumber: number;
+    parentVersionId: string | null;
+    body: string;
+  };
+  assert.equal(v1Body.versionId, version1Id);
+  assert.equal(v1Body.versionNumber, 1);
+  assert.equal(v1Body.parentVersionId, null);
+  assert.match(v1Body.body, /pnpm deploy/);
+  assert.ok(!v1Body.body.includes('Blue-green rollout notes'));
+
+  const v2 = await get(`/wiki/versions/${version2Id}`, TENANT_C);
+  assert.equal(v2.statusCode, 200);
+  const v2Body = v2.json() as {
+    versionId: string;
+    versionNumber: number;
+    parentVersionId: string | null;
+    body: string;
+  };
+  assert.equal(v2Body.versionId, version2Id);
+  assert.equal(v2Body.versionNumber, 2);
+  assert.equal(v2Body.parentVersionId, version1Id);
+  assert.match(v2Body.body, /Blue-green rollout notes/);
+
+  // Source list: summaries only and limit enforced.
+  const sourceList = await get('/wiki/sources?limit=10', TENANT_C);
+  assert.equal(sourceList.statusCode, 200);
+  const sourceListBody = sourceList.json() as {
+    sources: Array<{
+      id: string;
+      title: string;
+      contentType: string;
+      uri: string | null;
+      contentDigest: string;
+      createdAt: string;
+    }>;
+  };
+  assert.equal(sourceListBody.sources.length, 2);
+  assert.deepEqual(
+    sourceListBody.sources.map((s) => s.id).sort(),
+    [source1Id, source2Id].sort(),
+  );
+  for (const source of sourceListBody.sources) {
+    assert.ok(!('content' in source), 'source list must not include bodies');
+    assert.match(source.contentDigest, /^[0-9a-f]{64}$/);
+    assert.ok(!Number.isNaN(Date.parse(source.createdAt)));
+  }
+  const limitedSources = await get('/wiki/sources?limit=1', TENANT_C);
+  assert.equal(limitedSources.statusCode, 200);
+  assert.equal((limitedSources.json() as { sources: unknown[] }).sources.length, 1);
+
+  // Query produces a receipt; the receipt endpoint replays its ordered versions.
+  const queried = await post('/wiki/query', TENANT_C, key('query-1'), {
+    query: 'Blue-green rollout notes',
+    limit: 5,
+  });
+  assert.equal(queried.statusCode, 200);
+  const queriedBody = queried.json() as {
+    receiptId: string | null;
+    mode: string;
+    degradedReason: string | null;
+    citations: Array<{ versionId: string; slug: string; versionNumber: number }>;
+  };
+  const receiptId = queriedBody.receiptId;
+  assert.ok(receiptId !== null);
+  assert.ok(queriedBody.citations.some((c) => c.versionId === version2Id));
+
+  const receipt = await get(`/wiki/receipts/${receiptId}`, TENANT_C);
+  assert.equal(receipt.statusCode, 200);
+  const receiptBody = receipt.json() as {
+    id: string;
+    query: string;
+    mode: string;
+    degradedReason: string | null;
+    createdAt: string;
+    hits: Array<{
+      rank: number;
+      versionId: string;
+      slug: string;
+      title: string;
+      versionNumber: number;
+      score: number;
+      lexicalRank: number | null;
+      semanticRank: number | null;
+    }>;
+  };
+  assert.equal(receiptBody.id, receiptId);
+  assert.equal(receiptBody.query, 'Blue-green rollout notes');
+  assert.equal(receiptBody.mode, queriedBody.mode);
+  assert.equal(receiptBody.degradedReason, queriedBody.degradedReason);
+  assert.ok(!Number.isNaN(Date.parse(receiptBody.createdAt)));
+  assert.deepEqual(
+    receiptBody.hits.map((h) => h.versionId),
+    queriedBody.citations.map((c) => c.versionId),
+  );
+  for (const hit of receiptBody.hits) {
+    assert.ok(Number.isInteger(hit.rank) && hit.rank >= 1);
+    assert.equal(typeof hit.score, 'number');
+    assert.ok(hit.lexicalRank === null || typeof hit.lexicalRank === 'number');
+    assert.equal(hit.semanticRank, null);
+  }
+
+  // Cross-tenant reads see only absence, indistinguishable from unknown ids.
+  for (const path of [
+    '/wiki/pages/read-deployment-guide',
+    '/wiki/pages/read-target',
+    `/wiki/versions/${version2Id}`,
+    `/wiki/receipts/${receiptId}`,
+  ]) {
+    const cross = await get(path, TENANT_A);
+    assert.equal(cross.statusCode, 404, path);
+    assertErrorShape(cross.json(), 'not_found');
+  }
+
+  const ownMissing = await get('/wiki/pages/read-does-not-exist', TENANT_C);
+  assert.equal(ownMissing.statusCode, 404);
+  assertErrorShape(ownMissing.json(), 'not_found');
+  const absentVersion = await get(`/wiki/versions/${ABSENT}`, TENANT_C);
+  assert.equal(absentVersion.statusCode, 404);
+  assertErrorShape(absentVersion.json(), 'not_found');
+  const absentReceipt = await get(`/wiki/receipts/${ABSENT}`, TENANT_C);
+  assert.equal(absentReceipt.statusCode, 404);
+  assertErrorShape(absentReceipt.json(), 'not_found');
+
+  const crossPages = await get('/wiki/pages?limit=500', TENANT_A);
+  assert.equal(crossPages.statusCode, 200);
+  const crossPageSlugs = (crossPages.json() as { pages: Array<{ slug: string }> }).pages.map((p) => p.slug);
+  assert.ok(!crossPageSlugs.includes('read-deployment-guide'));
+  assert.ok(!crossPageSlugs.includes('read-target'));
+
+  const crossSources = await get('/wiki/sources?limit=500', TENANT_A);
+  assert.equal(crossSources.statusCode, 200);
+  const crossSourceIds = (crossSources.json() as { sources: Array<{ id: string }> }).sources.map((s) => s.id);
+  assert.ok(!crossSourceIds.includes(source1Id));
+  assert.ok(!crossSourceIds.includes(source2Id));
+
+  // Input validation and auth use the same single error shape as writes.
+  for (const path of [
+    '/wiki/pages?limit=0',
+    '/wiki/pages/Bad-Slug',
+    '/wiki/versions/not-a-uuid',
+    '/wiki/receipts/not-a-uuid',
+  ]) {
+    const invalid = await get(path, TENANT_C);
+    assert.equal(invalid.statusCode, 400, path);
+    assertErrorShape(invalid.json(), 'invalid_request');
+  }
+
+  const unauthenticated = await get('/wiki/pages/read-deployment-guide');
+  assert.equal(unauthenticated.statusCode, 401);
+  assertErrorShape(unauthenticated.json(), 'unauthenticated');
 });

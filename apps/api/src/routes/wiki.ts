@@ -12,14 +12,34 @@ import { Type } from '@sinclair/typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
 import { withTenant, type UnitOfWork } from '@waiqi/shared';
-import { InvalidSourceError, SourceNotFoundError, type Source } from '@waiqi/ingestion';
+import {
+  InvalidSourceError,
+  SourceNotFoundError,
+  listSources,
+  sourcesForPage,
+  type SourceSummary,
+} from '@waiqi/ingestion';
 import {
   InvalidPageError,
   PageNotFoundError,
   SlugConflictError,
   StaleEditError,
+  backlinks,
+  listPages,
+  outboundLinks,
+  readPage,
+  readVersion,
+  type Backlink,
+  type Link,
+  type PageSummary,
   type PageVersion,
 } from '@waiqi/knowledge';
+import {
+  ReceiptNotFoundError,
+  readReceipt,
+  type ReceiptHit,
+  type RetrievalReceipt,
+} from '@waiqi/retrieval';
 import {
   InvalidWikiInputError,
   ingestWikiSource,
@@ -47,6 +67,12 @@ const SourceResultSchema = Type.Object({
   source: SourceSchema,
 });
 
+const SlugSchema = Type.String({
+  minLength: 1,
+  maxLength: 200,
+  pattern: '^[a-z0-9][a-z0-9_-]*$',
+});
+
 const PageSchema = Type.Object({
   pageId: Type.String({ format: 'uuid' }),
   slug: Type.String(),
@@ -60,6 +86,78 @@ const PageSchema = Type.Object({
   authorId: Type.String({ format: 'uuid' }),
   createdAt: Type.String(),
 });
+
+const PageSummarySchema = Type.Object({
+  pageId: Type.String({ format: 'uuid' }),
+  slug: Type.String(),
+  versionId: Type.String({ format: 'uuid' }),
+  versionNumber: Type.Integer(),
+  title: Type.String(),
+  updatedAt: Type.String(),
+});
+
+const ListPagesResultSchema = Type.Object({
+  pages: Type.Array(PageSummarySchema),
+});
+
+const LinkSchema = Type.Object({
+  toSlug: Type.String(),
+  relation: Type.String(),
+  createdAt: Type.String(),
+});
+
+const BacklinkSchema = Type.Object({
+  fromPageId: Type.String({ format: 'uuid' }),
+  fromSlug: Type.String(),
+  fromVersionId: Type.String({ format: 'uuid' }),
+  fromVersionNumber: Type.Integer(),
+  relation: Type.String(),
+  isCurrent: Type.Boolean(),
+});
+
+const PageDetailSchema = Type.Composite([
+  PageSchema,
+  Type.Object({
+    sources: Type.Array(SourceSchema),
+    links: Type.Array(LinkSchema),
+    backlinks: Type.Array(BacklinkSchema),
+  }),
+]);
+
+const SearchModeSchema = Type.Union([
+  Type.Literal('hybrid'),
+  Type.Literal('lexical'),
+  Type.Literal('semantic'),
+]);
+
+const ReceiptHitSchema = Type.Object({
+  rank: Type.Integer(),
+  versionId: Type.String({ format: 'uuid' }),
+  slug: Type.String(),
+  title: Type.String(),
+  versionNumber: Type.Integer(),
+  score: Type.Number(),
+  lexicalRank: Type.Union([Type.Integer(), Type.Null()]),
+  semanticRank: Type.Union([Type.Integer(), Type.Null()]),
+});
+
+const ReceiptSchema = Type.Object({
+  id: Type.String({ format: 'uuid' }),
+  query: Type.String(),
+  mode: SearchModeSchema,
+  degradedReason: Type.Union([Type.String(), Type.Null()]),
+  createdAt: Type.String(),
+  hits: Type.Array(ReceiptHitSchema),
+});
+
+const ListSourcesResultSchema = Type.Object({
+  sources: Type.Array(SourceSchema),
+});
+
+const LimitQuerySchema = Type.Object(
+  { limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })) },
+  { additionalProperties: false },
+);
 
 const UpdateWikiResultSchema = Type.Object({
   source: Type.Object({
@@ -92,7 +190,7 @@ const CitationSchema = Type.Object({
 
 const QueryWikiResultSchema = Type.Object({
   query: Type.String(),
-  mode: Type.Union([Type.Literal('hybrid'), Type.Literal('lexical'), Type.Literal('semantic')]),
+  mode: SearchModeSchema,
   degradedReason: Type.Union([Type.String(), Type.Null()]),
   receiptId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   citations: Type.Array(CitationSchema),
@@ -108,6 +206,24 @@ const IdempotencyErrorResponses = {
   400: ErrorSchema,
   401: ErrorSchema,
   409: ErrorSchema,
+} as const;
+
+const ListReadErrorResponses = {
+  400: ErrorSchema,
+  401: ErrorSchema,
+} as const;
+
+const DetailReadErrorResponses = {
+  400: ErrorSchema,
+  401: ErrorSchema,
+  404: ErrorSchema,
+} as const;
+
+const WIKI_READ_BASE = {
+  auth: 'session',
+  idempotency: 'natural',
+  auditBehavior: 'none',
+  rateLimit: { bucket: 'read', cost: 1 },
 } as const;
 
 const WIKI_SECURITY = {
@@ -190,7 +306,7 @@ export const saveDiscoveryEndpoint = defineEndpoint({
   authorization: { action: 'wiki.discovery.save', resourceType: 'page' },
   body: Type.Object(
     {
-      slug: Type.String({ minLength: 1, maxLength: 200, pattern: '^[a-z0-9][a-z0-9_-]*$' }),
+      slug: SlugSchema,
       title: Type.String({ minLength: 1, maxLength: 500 }),
       body: Type.String({ minLength: 1 }),
       expectedVersionId: Type.Optional(Type.String({ format: 'uuid' })),
@@ -202,11 +318,66 @@ export const saveDiscoveryEndpoint = defineEndpoint({
   rateLimit: { bucket: 'write', cost: 5 },
 });
 
+export const listPagesEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/wiki/pages',
+  summary: 'List current wiki pages, most recently updated first',
+  ...WIKI_READ_BASE,
+  authorization: { action: 'wiki.page.list', resourceType: 'page' },
+  querystring: LimitQuerySchema,
+  response: { 200: ListPagesResultSchema, ...ListReadErrorResponses },
+  errors: ['invalid_request', 'unauthenticated'],
+});
+
+export const readPageEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/wiki/pages/:slug',
+  summary: 'Read the current page by slug with its sources, links and backlinks',
+  ...WIKI_READ_BASE,
+  authorization: { action: 'wiki.page.read', resourceType: 'page' },
+  params: Type.Object({ slug: SlugSchema }),
+  response: { 200: PageDetailSchema, ...DetailReadErrorResponses },
+  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+});
+
+export const readVersionEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/wiki/versions/:versionId',
+  summary: 'Read one exact immutable page version by id',
+  ...WIKI_READ_BASE,
+  authorization: { action: 'wiki.version.read', resourceType: 'page_version' },
+  params: Type.Object({ versionId: Type.String({ format: 'uuid' }) }),
+  response: { 200: PageSchema, ...DetailReadErrorResponses },
+  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+});
+
+export const listSourcesEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/wiki/sources',
+  summary: 'List preserved source documents without their content bodies, newest first',
+  ...WIKI_READ_BASE,
+  authorization: { action: 'wiki.source.list', resourceType: 'source' },
+  querystring: LimitQuerySchema,
+  response: { 200: ListSourcesResultSchema, ...ListReadErrorResponses },
+  errors: ['invalid_request', 'unauthenticated'],
+});
+
+export const readReceiptEndpoint = defineEndpoint({
+  method: 'GET',
+  path: '/wiki/receipts/:receiptId',
+  summary: 'Read a retrieval receipt and the exact ordered versions it recorded',
+  ...WIKI_READ_BASE,
+  authorization: { action: 'wiki.receipt.read', resourceType: 'retrieval_receipt' },
+  params: Type.Object({ receiptId: Type.String({ format: 'uuid' }) }),
+  response: { 200: ReceiptSchema, ...DetailReadErrorResponses },
+  errors: ['invalid_request', 'unauthenticated', 'not_found'],
+});
+
 function iso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
-function serializeSource(source: Source): Record<string, unknown> {
+function serializeSource(source: SourceSummary): Record<string, unknown> {
   return {
     id: source.id,
     title: source.title,
@@ -249,6 +420,56 @@ function serializeCitation(citation: Citation): Record<string, unknown> {
   };
 }
 
+function serializePageSummary(page: PageSummary): Record<string, unknown> {
+  return {
+    pageId: page.pageId,
+    slug: page.slug,
+    versionId: page.versionId,
+    versionNumber: page.versionNumber,
+    title: page.title,
+    updatedAt: iso(page.updatedAt),
+  };
+}
+
+function serializeLink(link: Link): Record<string, unknown> {
+  return {
+    toSlug: link.toSlug,
+    relation: link.relation,
+    createdAt: iso(link.createdAt),
+  };
+}
+
+function serializeBacklink(link: Backlink): Record<string, unknown> {
+  return {
+    fromPageId: link.fromPageId,
+    fromSlug: link.fromSlug,
+    fromVersionId: link.fromVersionId,
+    fromVersionNumber: link.fromVersionNumber,
+    relation: link.relation,
+    isCurrent: link.isCurrent,
+  };
+}
+
+function serializeReceipt(receipt: RetrievalReceipt): Record<string, unknown> {
+  return {
+    id: receipt.id,
+    query: receipt.query,
+    mode: receipt.mode,
+    degradedReason: receipt.degradedReason,
+    createdAt: iso(receipt.createdAt),
+    hits: receipt.hits.map((hit: ReceiptHit) => ({
+      rank: hit.rank,
+      versionId: hit.versionId,
+      slug: hit.slug,
+      title: hit.title,
+      versionNumber: hit.versionNumber,
+      score: hit.score,
+      lexicalRank: hit.lexicalRank,
+      semanticRank: hit.semanticRank,
+    })),
+  };
+}
+
 function errorBody(code: string, correlationId: string, retryable: boolean): Record<string, unknown> {
   return { code, correlationId, retryable };
 }
@@ -265,7 +486,11 @@ function replyForDomainError(error: unknown, request: FastifyRequest, reply: Fas
   ) {
     return reply.code(400).send(errorBody('invalid_request', request.correlationId, false));
   }
-  if (error instanceof SourceNotFoundError || error instanceof PageNotFoundError) {
+  if (
+    error instanceof SourceNotFoundError ||
+    error instanceof PageNotFoundError ||
+    error instanceof ReceiptNotFoundError
+  ) {
     return replyNotFound(request, reply);
   }
   if (error instanceof StaleEditError) {
@@ -338,6 +563,28 @@ function readTenantAndKey(
 
 function isFastifyReply(value: { tenantId: string; key: string } | FastifyReply): value is FastifyReply {
   return !('tenantId' in value);
+}
+
+/**
+ * Run a read inside one tenant-scoped unit of work. Reads are naturally
+ * idempotent, so no key is stored; domain not-found errors become the padded
+ * 404 while unexpected failures remain opaque 500s in the server error handler.
+ */
+async function executeRead(
+  pool: pg.Pool,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  run: (uow: UnitOfWork) => Promise<unknown>,
+): Promise<FastifyReply> {
+  const tenantId = resolveTenant(request, reply);
+  if (tenantId === undefined) return reply;
+
+  try {
+    const body = await withTenant(pool, tenantId, run);
+    return reply.code(200).send(body);
+  } catch (error) {
+    return replyForDomainError(error, request, reply);
+  }
 }
 
 export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
@@ -463,6 +710,79 @@ export function registerWikiRoutes(app: FastifyInstance, pool: pg.Pool): void {
           statusCode: result.created ? 201 : 200,
           body: { page: serializePage(result.page), created: result.created, updated: result.updated },
         };
+      });
+    },
+  );
+
+  registerEndpoint(
+    app,
+    API_PREFIX,
+    listPagesEndpoint,
+    async (request, reply) => {
+      const { limit } = request.query as { limit?: number };
+      return executeRead(pool, request, reply, async (uow) => {
+        const pages = await listPages(uow, limit ?? 50);
+        return { pages: pages.map(serializePageSummary) };
+      });
+    },
+  );
+
+  registerEndpoint(
+    app,
+    API_PREFIX,
+    readPageEndpoint,
+    async (request, reply) => {
+      const { slug } = request.params as { slug: string };
+      return executeRead(pool, request, reply, async (uow) => {
+        const page = await readPage(uow, slug);
+        const sources = await sourcesForPage(uow, slug);
+        const links = await outboundLinks(uow, page.versionId);
+        const incoming = await backlinks(uow, slug);
+        return {
+          ...serializePage(page),
+          sources: sources.map(serializeSource),
+          links: links.map(serializeLink),
+          backlinks: incoming.map(serializeBacklink),
+        };
+      });
+    },
+  );
+
+  registerEndpoint(
+    app,
+    API_PREFIX,
+    readVersionEndpoint,
+    async (request, reply) => {
+      const { versionId } = request.params as { versionId: string };
+      return executeRead(pool, request, reply, async (uow) => {
+        const version = await readVersion(uow, versionId);
+        return serializePage(version);
+      });
+    },
+  );
+
+  registerEndpoint(
+    app,
+    API_PREFIX,
+    listSourcesEndpoint,
+    async (request, reply) => {
+      const { limit } = request.query as { limit?: number };
+      return executeRead(pool, request, reply, async (uow) => {
+        const sources = await listSources(uow, limit ?? 50);
+        return { sources: sources.map(serializeSource) };
+      });
+    },
+  );
+
+  registerEndpoint(
+    app,
+    API_PREFIX,
+    readReceiptEndpoint,
+    async (request, reply) => {
+      const { receiptId } = request.params as { receiptId: string };
+      return executeRead(pool, request, reply, async (uow) => {
+        const receipt = await readReceipt(uow, receiptId);
+        return serializeReceipt(receipt);
       });
     },
   );
