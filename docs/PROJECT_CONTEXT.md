@@ -52,4 +52,4 @@ docs/            Context, architecture, code map, conventions, ADRs, runbooks
 
 - Local host integration tests may need Compose service hostnames (`postgres`, `valkey`); see `docs/TEST_STRATEGY.md`.
 - Some integration tests need Docker/Compose; the full `pnpm dev` stack may be affected by image availability in restricted environments.
-- No standalone full PRD or standalone ADRs existed before the lean framework; `docs/PRD.md`, `docs/ARCHITECTURE.md`, and `docs/adr/` record repository-grounded context without inventing requirements.
+- Public usage guides are indexed in [docs/README.md](README.md); product scope and ADRs separate implemented behavior from future work.

@@ -1,6 +1,6 @@
 # Migrations
 
-Forward-only. Applied by `pnpm db:migrate`, and automatically on `worker` start.
+Forward-only. Applied by `pnpm db:migrate`. The development Compose stack runs a separate `migrate` service before starting the API, web check, and worker. Starting the worker directly does not apply these migrations.
 
 ## Rules
 

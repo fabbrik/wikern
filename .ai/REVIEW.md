@@ -1,5 +1,27 @@
 # Review Log
 
+## 2026-12-30 — Second documentation critique and authorized publication
+
+- **Reviewer/scope:** Same-session second pass over revised onboarding, MCP/HTTP/identity guides and relevant retrieval runbooks, verified against source. User explicitly requested commit and push.
+- **Medium, fixed:** HTTP guide suggested the default demo to populate an existing tenant, but it creates a separate tenant by default. Added explicit same-tenant invocation and an HTTP ingest → update → query walkthrough.
+- **Medium, fixed:** Empty-retrieval/search-unavailable runbooks labeled all behavior unimplemented despite current lexical queries, empty citations/receipts, and propagated SQL failures. Documented current behavior separately from planned permission filtering/search-service recovery; corrected runbook index and unsupported retrieval timing claim.
+- **Low, fixed:** API guide had no concrete write example or warning that idempotency keys span endpoints and query retries replay old results. Added examples and retry guidance.
+- **Remaining critique:** Fresh full-stack onboarding remains unverified; new HTTP examples are source/schema and shell-syntax checked only. Identity command reference is still dense and would benefit from a future task-oriented user-login walkthrough. Other legacy runbooks remain partly planning specifications, explicitly labeled; this is not a claim of a complete operational manual. GitHub About description remains stale (not changed by repository commit).
+- **Validation:** `corepack pnpm verify` passed architecture/typecheck and 247 unit tests; 122 local links/anchors across 53 public docs resolved; HTTP snippets passed `sh -n`; diff whitespace check passed. No integration/full-stack run or full history-secret audit.
+- **Delivery:** Explicit user authorization covers commit/push. Fetched origin: main ahead by three existing commits (`00f8354`, `c8f785d`, `3dfdc64`), no divergence. Those precede this documentation commit in the push. Untracked `wikern.code-workspace` excluded. Commit/push outcome is recorded in git and final handoff.
+
+## 2026-12-30 — Public documentation review
+
+- **Scope/reviewer:** Same-session documentation review against code/config/manifests and public repository metadata; no independent agent or implementation change.
+- **Medium, fixed — First-run setup incomplete:** README issued credentials without loading environment or seeding a tenant; demo instructions omitted `.env` creation in the local setup. Added ordered quick start and explicit identity prerequisites.
+- **Medium, fixed — Misleading operational/security wording:** Migration README claimed worker startup applied repository migrations; worker source and Compose show a separate migrate service. SECURITY called authentication incomplete without identifying the implemented controls or actual remaining gaps. Both corrected; dev fallback and published ports made explicit.
+- **Low, fixed — Readability/navigation:** README mixed introduction, transport references, and a dense identity manual. Split guides, added documentation index, simplified product scope, made all table API prefixes explicit, used an absolute MCP client launch path, and replaced literal-password examples. Fixed runbook log-stream wording and explained historical planning references.
+- **Low, open — Remote metadata:** GitHub About says MCP is planned despite its implementation. Suggested replacement: “A persistent, source-backed wiki for AI agents. Development preview with an HTTP API and stdio MCP server.” Remote settings were not changed.
+- **Validation gap:** A fresh full-stack quick-start/demo and integration suite were not run; only existing Postgres/Valkey services are running. The previously recorded MinIO image issue was not re-tested. Documentation checks do not establish production readiness or constitute a complete security/history-secret audit.
+- **Public status:** Read-only GitHub metadata confirms repository is already public. Private vulnerability reporting is linked on its Security page.
+- **Validation:** `corepack pnpm verify` with pinned pnpm 10.18.0 on Node v26.3.0: architecture/typecheck and 247 unit tests passed; 121 local Markdown links/anchors across 53 public docs resolved; `git diff --check` passed.
+- **Disposition:** Documentation is prepared for review as a development preview. Changes remain local; no commit, push, release, or repository-setting mutation. Existing untracked workspace file preserved.
+
 ## 2026-12-29 — BMAD Lean framework installation
 
 - **Scope:** Framework files only (`AGENTS.md`, `docs/**`, `.ai/**`, `opencode.jsonc` optional minor README link); no application source, schema, or dependency changes.

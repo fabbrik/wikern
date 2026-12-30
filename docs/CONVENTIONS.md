@@ -30,7 +30,7 @@ Repository conventions enforced by checks or established by existing code. `CONT
 ## API and service patterns
 
 - HTTP routes must be declared via `defineEndpoint` and registered through `registerEndpoint` (contract includes auth, authorization, idempotency, rate limit, audit behavior, errors, schemas); the architecture check rejects direct route registration outside exempt contract code.
-- MCP server stays dependency-free for protocol handling and exposes only the tools actually implemented in `apps/mcp/src/tools.ts`. Protocol versions/behavior are documented in `README.md`; keep docs honest.
+- MCP server stays dependency-free for protocol handling and exposes only the tools actually implemented in `apps/mcp/src/tools.ts`. Protocol versions/behavior are documented in `docs/MCP.md`; keep docs honest.
 - Configuration roles: `api`, `web`, `mcp` are request path and must refuse `WORKER_DATABASE_URL`; only `worker` receives the RLS-bypassing credential.
 - Keep structured JSON logging on stderr for stdio MCP; stdout is reserved for JSON-RPC messages.
 

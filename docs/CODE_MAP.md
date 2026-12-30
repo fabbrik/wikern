@@ -50,4 +50,5 @@ Examples are demonstrations, not shipped framework adapters. Run: `pnpm --filter
 - **Unit tests:** `tests/unit/*.test.ts` (fast, no stack) — `pnpm test`.
 - **Integration tests:** `tests/integration/*.test.ts` — require stack; `pnpm test:integration` or Compose network. See `docs/TEST_STRATEGY.md`.
 - **Runbooks:** `docs/runbooks/README.md` indexes 18 failure modes; `tests/unit/runbooks.test.ts` asserts coverage/reachability/citation/index links.
+- **Public usage guides:** `docs/README.md`, `docs/MCP.md`, `docs/HTTP_API.md`, `docs/IDENTITY.md`.
 - **Lean framework context:** `docs/PRD.md`, `docs/PROJECT_CONTEXT.md`, `docs/ARCHITECTURE.md`, `docs/CONVENTIONS.md`, `docs/TEST_STRATEGY.md`, `docs/adr/`, `docs/stories/`, `.ai/`.

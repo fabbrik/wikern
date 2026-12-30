@@ -1,6 +1,6 @@
-# Product Requirements (repository-derived)
+# Product Scope
 
-> **Source note:** this repository snapshot does not contain a standalone full PRD. This file summarizes the product scope that is evidenced by `README.md`, source documentation comments, runbooks, and code. Do not treat it as a replacement for an external product specification; update it only from verified repository intent.
+This document records implemented capabilities and planned work based on the repository. It is a scope reference, not a delivery schedule. Historical requirement identifiers in source and runbooks refer to an earlier planning baseline.
 
 ## Purpose
 
@@ -9,7 +9,7 @@ Wikern enables AI agents built with different frameworks to share one persistent
 ## Core workflow
 
 1. Ingest source material while preserving the original documents.
-2. Synthesize wiki pages, connect concepts, and propose updates.
+2. Create or update wiki pages and connect concepts.
 3. Query the wiki with citations tied to exact evidence.
 4. Save useful discoveries as durable, versioned knowledge.
 5. *(Planned)* detect stale claims, missing links, and conflicting sources.

@@ -1,6 +1,12 @@
 # Search unavailable
 
-**§9.8 mode 3 · NOT reachable today — Epic 5 · Specification of intended behaviour**
+**§9.8 mode 3 · Reachable today as a PostgreSQL query failure; independent search-service recovery remains planned (Epic 5).**
+
+## Current behavior
+
+Lexical search runs in PostgreSQL. A lexical query error propagates as a failed operation; it does not become an empty result. Check API/worker logs and [database availability](database-unavailable.md) first. There is no separately deployed search service to restart.
+
+The retrieval package supports an optional embedder and can report lexical fallback when its semantic leg fails. No embedder is bundled with the HTTP/MCP defaults. The broader degradation and publishing behavior below is planned.
 
 ## Expected behaviour when built
 

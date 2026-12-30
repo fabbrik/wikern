@@ -1,28 +1,27 @@
 # Current Task
 
-- **Task ID:** 2026-12-30-story-0014-role-deletion-cli
-- **Title:** Role deletion CLI (STORY-0014 within ADR 0003)
-- **Status:** Completed, validated, and committed locally on `main` as `c8f785d`; not pushed (push requires explicit approval)
-- **Track:** B — Feature
-- **Workflow:** `.ai/workflows/FEATURE.md`
-- **Story:** `docs/stories/STORY-0014-role-deletion-cli.md`
-- **ADR:** none required; guarded local lifecycle completion within accepted ADR 0003
-- **Context loaded:** L0 (`AGENTS.md`, `.ai/STATE.md`), L1 (`docs/CODE_MAP.md`, `docs/TEST_STRATEGY.md`, ADR 0003, STORY-0008/0010/0012), L2 (`packages/identity/src/internal/roles.ts`, `packages/identity/src/index.ts`, `apps/worker/src/identity-cli.ts`, `tests/integration/roles.test.ts`, manifests).
+- **Task ID:** 2026-12-30-public-docs-review
+- **Title:** Public documentation review and onboarding cleanup
+- **Status:** Second review complete and validated; user explicitly authorized commit and push
+- **Track:** A — documentation-only fixes (`.ai/workflows/QUICK_FIX.md`)
+- **Context:** L0 AGENTS/current task/state; L1 QUICK_FIX, conventions, test strategy, code map; L2 public docs, manifests, env example, Compose, MCP launchers, identity CLI, demo seed/config, API readiness; L3 architecture reference read to verify public implementation claims and migration lifecycle.
 
 ## Deliverables
 
-- `packages/identity/src/internal/roles.ts` + `src/index.ts`: `deleteRole(uow, roleId)` and `RoleInUseError`; locked tenant-scoped lookup, assignment-count refusal, idempotent false for absent/cross-tenant roles, guarded deletion of scopes/role with one epoch bump and `role.deleted` audit.
-- `apps/worker/src/identity-cli.ts` + root/worker `package.json`: `role:delete --tenant --role` with root/worker scripts outputting `{tenantId, roleId, deleted, authorizationEpoch}`.
-- `tests/integration/roles.test.ts`: test covering assigned refusal with counts/audit/epoch invariants, invalid UUID, cross-tenant non-mutation, CLI refusal/idempotent deletion/audit-once/name reuse, and unassign-then-delete.
-- Docs/state: README, ARCHITECTURE, CODE_MAP, TEST_STRATEGY, PRD, PROJECT_CONTEXT, ADR 0003/index, stories index, STORY-0014, `.ai/{STATE,REVIEW,METRICS,CURRENT_TASK}.md`.
+- Reworked `README.md`; added `docs/README.md`, `docs/MCP.md`, `docs/HTTP_API.md`, `docs/IDENTITY.md`.
+- Updated `CONTRIBUTING.md`, `SECURITY.md`, `.env.example`, `migrations/README.md`, `docs/{ARCHITECTURE,CODE_MAP,CONVENTIONS,PRD,PROJECT_CONTEXT}.md`, and `docs/runbooks/{README,empty-retrieval,search-unavailable}.md`.
+- Updated `.ai/{CURRENT_TASK,STATE,REVIEW}.md`; archived prior task/state in `.ai/archive/2026-12-30-before-public-docs-review.md`.
+- Fixed missing host environment/tenant setup, overloaded README reference material, relative MCP launch path, ambiguous endpoint prefixes, inline password examples, stale migration/auth claims, and historical-baseline wording. Runtime behavior unchanged.
 
 ## Validation
 
-- `pnpm verify`: architecture check, typecheck, **247 unit tests passed, 0 failed**.
-- Compose-network integration via `node:24-alpine` on `wikern_default`: `roles` **7/7 passed**; expanded 9-suite targeted run **76/76 passed**.
-- No new migration/dependency/env/package edge; full `pnpm test:integration` not run (unavailable `minio/mc` image; `local-environment` requires Docker CLI inside test container).
+- `corepack pnpm verify`: pnpm 10.18.0, Node v26.3.0; architecture check and typecheck passed; **247 unit tests passed, 0 failed**.
+- Local Markdown target/anchor check: **122 links across 53 public documentation files**, all resolved.
+- `git diff --check`: passed. HTTP shell examples pass `sh -n`; source/schema checked, not executed against an API.
+- Second pass corrected demo tenant mismatch and current runbook reachability; added an HTTP ingest/update/query walkthrough and tenant-wide idempotency guidance.
+- GitHub read-only checks: repository already public; About description still says MCP is planned; Security page exposes private vulnerability reporting.
+- Full stack, demo, and integration suite not run: only Postgres and Valkey running; previous MinIO pull issue not re-tested. No full git-history secret audit performed. No new tests needed for documentation-only edits.
 
 ## Remaining work / next action
 
-- Obtain explicit maintainer approval before pushing STORY-0013/STORY-0014 (`git push origin main`).
-- Next candidates need scoping/approval: conflict/stale detection (Track C ADR), OIDC/SSO, password reset/MFA, browser UI/cookie sessions, MCP user sessions, role/credential admin HTTP API/UI (Track C decision), per-resource ACLs, permission caching/projection fencing, user/agent deletion/disable, or product roadmap work (maintenance workflows, connectors).
+User requested commit/push in this follow-up; delivery includes the three existing local commits (`00f8354`, `c8f785d`, `3dfdc64`) on main plus the documentation commit. Perform a fresh full-stack quick-start/demo smoke test before promoting the preview; correct GitHub About text. No release requested. Existing untracked `wikern.code-workspace` was not modified. Prior STORY-0013/0014 baseline and historical validation remain in the archive.
